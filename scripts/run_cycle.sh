@@ -115,6 +115,11 @@ echo "== real.exe"
 mpirun -np 1 ./real.exe > real.log 2>&1 || true
 grep -q 'SUCCESS COMPLETE REAL_EM INIT' rsl.error.0000 || { tail -n 30 rsl.error.0000 || true; die "real.exe failed"; }
 
+# Mandatory NEXRAD radial-velocity assimilation: WRF must never start from the
+# unadjusted HRRR analysis if radar data or WRFDA processing is unavailable.
+echo "== mandatory NEXRAD / WRFDA radial-velocity assimilation"
+bash "$REPO/scripts/run_wrfda_radar.sh"
+
 # Optional historical WRFDA handoff. Disabled for scheduled/normal forecasts.
 # Preserve the exact initial and boundary conditions produced by real.exe before
 # wrf.exe advances or otherwise changes the run directory.
