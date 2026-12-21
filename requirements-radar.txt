@@ -1,5 +1,5 @@
 # Radar preprocessing / WRFDA observation generation (historical testing only)
-radarx>=0.5.4,<0.6
+radarx>=0.6.0,<0.7
 xradar>=0.10
 xarray>=2024.10
 netCDF4>=1.7
