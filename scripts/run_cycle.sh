@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# One forecast cycle: HRRR native files -> WPS -> real.exe -> wrf.exe -> plots.
+# Runs INSIDE the wrf image with the repo mounted at /work.
+#
+# Disk note: an HRRR native file expands to ~6 GB of WPS intermediate data per time,
+# so WPS runs one time at a time (download -> ungrib -> metgrid -> delete) instead of
+# unpacking all hours at once.
+set -euo pipefail
+
+REPO=${REPO:-/work}
+# shellcheck source=lib.sh
+source "$REPO/scripts/lib.sh"
+# shellcheck source=../config/domain.env
+source "$REPO/config/domain.env"
+
+RUN=${RUN_DIR:-$REPO/run}
+OUT=${OUT_DIR:-$REPO/out}
+GEO_EM=$REPO/static/geo_em.d01.nc
+
+ulimit -s unlimited 2>/dev/null || true
+[[ -f $GEO_EM ]] || die "static/geo_em.d01.nc is missing - run the make-geo workflow once first"
+[[ $FCST_HOURS =~ ^[0-9]+$ ]] || die "FCST_HOURS must be an integer, got '$FCST_HOURS'"
+
+rm -rf "$RUN" "$OUT"
+mkdir -p "$RUN/wps" "$RUN/wrf" "$OUT/logs"
+
+collect_logs() {
+  cp "$RUN"/wps/*.log "$OUT/logs/" 2>/dev/null || true
+  cp "$RUN"/wrf/rsl.* "$RUN"/wrf/*.log "$OUT/logs/" 2>/dev/null || true
+}
+trap collect_logs EXIT
+
+# ---- pick the HRRR cycle ---------------------------------------------------
+CYCLE=${CYCLE:-}
+if [[ -z $CYCLE ]]; then
+  CYCLE=$(pick_cycle) || die "no HRRR cycle with f${FCST_HOURS} on S3 in the last 5 hours"
+fi
+[[ $CYCLE =~ ^[0-9]{10}$ ]] || die "bad CYCLE '$CYCLE' (want YYYYMMDDHH)"
+echo "== HRRR cycle $CYCLE, forecast length ${FCST_HOURS} h"
+
+CYC_EPOCH=$(date -u -d "${CYCLE:0:4}-${CYCLE:4:2}-${CYCLE:6:2} ${CYCLE:8:2}:00:00" +%s)
+END_EPOCH=$(( CYC_EPOCH + FCST_HOURS * 3600 ))
+wps_time() { date -u -d "@$1" +%Y-%m-%d_%H:%M:%S; }
+
+# ---- WPS: one time at a time -----------------------------------------------
+cd "$RUN/wps"
+mkdir -p geogrid metgrid
+cp /opt/WPS/geogrid/GEOGRID.TBL.ARW geogrid/GEOGRID.TBL
+cp /opt/WPS/metgrid/METGRID.TBL.ARW metgrid/METGRID.TBL
+cp /opt/WPS/metgrid/gribmap.txt metgrid/ 2>/dev/null || true
+ln -s /opt/WPS/ungrib/Variable_Tables/Vtable.raphrrr Vtable   # HRRR native (hybrid) levels
+cp "$GEO_EM" .
+
+for fhr in $(seq 0 "$FCST_HOURS"); do
+  vt=$(wps_time $(( CYC_EPOCH + fhr * 3600 )))
+  START_DATE=$vt
+  END_DATE=$vt
+  render "$REPO/config/namelist.wps.template" namelist.wps
+
+  url=$(hrrr_url "$CYCLE" "$fhr")
+  echo "== f$(printf '%02d' "$fhr") $vt  <- $url"
+  curl -fsS --retry 5 --retry-delay 10 --retry-all-errors -o GRIBFILE.AAA "$url"
+
+  /opt/WPS/ungrib.exe > "ungrib_f${fhr}.log" 2>&1 || { tail -n 30 "ungrib_f${fhr}.log"; die "ungrib failed at f${fhr}"; }
+  grep -q 'Successful completion of ungrib' "ungrib_f${fhr}.log" || die "ungrib did not finish at f${fhr}"
+
+  /opt/WPS/metgrid.exe > "metgrid_f${fhr}.log" 2>&1 || { tail -n 30 "metgrid_f${fhr}.log"; die "metgrid failed at f${fhr}"; }
+  grep -q 'Successful completion of metgrid' "metgrid_f${fhr}.log" || die "metgrid did not finish at f${fhr}"
+
+  rm -f GRIBFILE.AAA ./HRRR:*
+done
+ls met_em.d01.*.nc > /dev/null || die "no met_em files were produced"
+
+# ---- real.exe + wrf.exe ----------------------------------------------------
+cd "$RUN/wrf"
+for f in /opt/WRF/run/*; do
+  b=${f##*/}
+  [[ $b == namelist.input ]] || ln -sf "$f" .
+done
+ln -s ../wps/met_em.d01.*.nc .
+
+first=$(ls met_em.d01.*.nc | head -n1)
+NUM_METGRID_LEVELS=$(ncdump -h "$first" | awk '/:NUM_METGRID_LEVELS/ {print $3}')
+NUM_METGRID_SOIL_LEVELS=$(ncdump -h "$first" | awk '/:NUM_METGRID_SOIL_LEVELS/ {print $3}')
+[[ -n $NUM_METGRID_LEVELS && -n $NUM_METGRID_SOIL_LEVELS ]] || die "could not read level counts from $first"
+echo "== met_em levels: $NUM_METGRID_LEVELS, soil levels: $NUM_METGRID_SOIL_LEVELS"
+
+RUN_HOURS=$FCST_HOURS
+START_YEAR=$(date -u -d "@$CYC_EPOCH" +%Y);  START_MONTH=$(date -u -d "@$CYC_EPOCH" +%-m)
+START_DAY=$(date -u -d "@$CYC_EPOCH" +%-d);  START_HOUR=$(date -u -d "@$CYC_EPOCH" +%-H)
+END_YEAR=$(date -u -d "@$END_EPOCH" +%Y);    END_MONTH=$(date -u -d "@$END_EPOCH" +%-m)
+END_DAY=$(date -u -d "@$END_EPOCH" +%-d);    END_HOUR=$(date -u -d "@$END_EPOCH" +%-H)
+render "$REPO/config/namelist.input.template" namelist.input
+
+echo "== real.exe"
+mpirun -np 1 ./real.exe > real.log 2>&1 || true
+grep -q 'SUCCESS COMPLETE REAL_EM INIT' rsl.error.0000 || { tail -n 30 rsl.error.0000 || true; die "real.exe failed"; }
+
+NP=${NP:-$(nproc)}
+echo "== wrf.exe on $NP ranks"
+SECONDS=0
+mpirun -np "$NP" ./wrf.exe > wrf.log 2>&1 || true
+grep -q 'SUCCESS COMPLETE WRF' rsl.error.0000 || { tail -n 30 rsl.error.0000 || true; die "wrf.exe failed"; }
+echo "== wrf.exe finished in $((SECONDS / 60)) min"
+
+# ---- plots -----------------------------------------------------------------
+echo "== plotting"
+python3 "$REPO/scripts/plot.py" fcst --wrfout "$RUN"/wrf/wrfout_d01_* --outdir "$OUT/site" --cycle "$CYCLE"
+echo "== done: $OUT/site"
