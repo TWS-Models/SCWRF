@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 jobs:
@@ -47,11 +47,17 @@ jobs:
         env:
           CYCLE: ${{ inputs.cycle }}
           FCST_HOURS: ${{ inputs.fcst_hours }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          bash scripts/publish_live.sh & publisher=$!
+          rc=0
           docker run --rm --ulimit stack=-1:-1 \
             -v "$PWD":/work \
             -e CYCLE -e FCST_HOURS \
-            "$IMAGE" bash /work/scripts/run_cycle.sh
+            "$IMAGE" bash /work/scripts/run_cycle.sh || rc=$?
+          echo "$rc" > /tmp/wrf_exit
+          wait "$publisher" || true
+          exit "$rc"
 
       - name: Fix ownership of outputs
         if: always()
@@ -67,6 +73,9 @@ jobs:
           if-no-files-found: ignore
 
       # Only reached when the run succeeded, so the published page is always the last good forecast.
+      - name: Add live page
+        run: sudo cp web/live.html out/site/
+
       - name: Package site for GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
