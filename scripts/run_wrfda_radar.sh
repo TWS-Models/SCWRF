@@ -3,6 +3,7 @@
 set -euo pipefail
 
 : "${CYCLE:?CYCLE must be YYYYMMDDHH}"
+source "${REPO:-/work}/scripts/lib.sh"
 REPO=${REPO:-/work}
 WRF_DIR=${WRF_DIR:-$REPO/run/wrf}
 RADAR_DIR=${RADAR_DIR:-$REPO/run/radar}
