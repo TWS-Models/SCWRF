@@ -115,6 +115,32 @@ echo "== real.exe"
 mpirun -np 1 ./real.exe > real.log 2>&1 || true
 grep -q 'SUCCESS COMPLETE REAL_EM INIT' rsl.error.0000 || { tail -n 30 rsl.error.0000 || true; die "real.exe failed"; }
 
+# Optional historical WRFDA handoff. Disabled for scheduled/normal forecasts.
+# Preserve the exact initial and boundary conditions produced by real.exe before
+# wrf.exe advances or otherwise changes the run directory.
+if [[ ${SAVE_WRFDA_INPUTS:-0} == 1 || ${SAVE_WRFDA_INPUTS:-false} == true ]]; then
+  echo "== preserving WRFDA initialization files"
+  INIT_OUT="$OUT/initialization"
+  mkdir -p "$INIT_OUT"
+  for required in wrfinput_d01 wrfbdy_d01 namelist.input; do
+    [[ -s "$required" ]] || die "requested WRFDA artifact but $required is missing/empty"
+    cp -L "$required" "$INIT_OUT/$required"
+  done
+  {
+    echo "cycle=$CYCLE"
+    echo "forecast_hours=$FCST_HOURS"
+    echo "created_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "wrf_version=4.7.1"
+    echo "domain_dx_m=$DX"
+    echo "domain_e_we=$E_WE"
+    echo "domain_e_sn=$E_SN"
+    echo "domain_e_vert=$E_VERT"
+    echo "initial_condition=HRRR via WPS/metgrid/real.exe"
+  } > "$INIT_OUT/metadata.txt"
+  (cd "$INIT_OUT" && sha256sum wrfinput_d01 wrfbdy_d01 namelist.input > SHA256SUMS)
+  echo "== WRFDA initialization bundle saved to $INIT_OUT"
+fi
+
 NP=${NP:-$(nproc)}
 echo "== wrf.exe on $NP ranks"
 SECONDS=0
