@@ -67,7 +67,7 @@ jobs:
       - name: Install WRFDA runtime libraries and diagnostics
         run: |
           sudo apt-get update
-          sudo apt-get install -y libnetcdf-dev libnetcdff-dev libopenmpi3 openmpi-bin netcdf-bin
+          sudo apt-get install -y libnetcdf-dev libnetcdff-dev libopenmpi-dev openmpi-bin netcdf-bin
 
       - name: Verify all three input artifacts
         shell: bash
@@ -256,7 +256,8 @@ jobs:
             tail -n 100 wrfda-run.log
             exit 1
           fi
-          ncdump -h wrfvar_output | head -n 80
+          ncdump -h wrfvar_output > wrfvar_output.header.txt
+          head -n 80 wrfvar_output.header.txt
           echo "WRFDA_OUTPUT_CREATED=1" | tee -a wrfda-run.log
 
       - name: Upload WRFDA reader test diagnostics
@@ -270,6 +271,7 @@ jobs:
             wrfda-work/rsl.out.*
             wrfda-work/rsl.error.*
             wrfda-work/wrfvar_output
+            wrfda-work/wrfvar_output.header.txt
             wrfda-work/analysis_increment
             wrfda-work/ob.radar
             wrfda-work/metadata.txt
