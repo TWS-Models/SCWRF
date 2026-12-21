@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""wrfout -> transparent Web-Mercator PNG layers + layers.json.  tiles.py OUTDIR WRFOUT..."""
+import json, os, shutil, sys, warnings
+import numpy as np, matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt, matplotlib.tri as mtri
+from netCDF4 import Dataset
+warnings.filterwarnings("ignore")
+G, RD, CP, LV, EPS = 9.81, 287.05, 1005.0, 2.5e6, 0.622
+
+def es(t): return 611.2*np.exp(17.67*(t-273.15)/(t-29.65))
+def qs(t, p): return EPS*es(t)/np.maximum(p-es(t), 1)
+def dewpt(q, p):
+    x = np.log(np.maximum(q*p/(EPS+q), 1)/611.2); return 243.5*x/(17.67-x)+273.15
+def tlcl(t, td): return 1/(1/(td-56)+np.log(t/td)/800)+56
+def thetae(t, p, q):
+    tl = tlcl(t, np.minimum(dewpt(q, p), t))
+    return t*(1e5/p)**.2854*np.exp(q*(1+.81*q)*(3376/tl-2.54))
+def at(x, coord, val):
+    """x where coord (nz,ny,nx; increasing upward) equals val."""
+    k = np.clip((coord < val).sum(0), 1, len(coord)-1)[None]
+    c0, c1, x0, x1 = (np.take_along_axis(a, i, 0)[0] for a, i in ((coord,k-1),(coord,k),(x,k-1),(x,k)))
+    return x0+(x1-x0)*np.clip((val-c0)/(c1-c0), 0, 1)
+
+def parcel(T, p, q, z, t0, p0, q0):
+    """CAPE, CIN, 0-3 km CAPE, parcel T at 500 hPa, LCL height (m AGL)."""
+    tl = tlcl(t0, np.minimum(dewpt(q0, p0), t0)); pl = p0*(tl/t0)**(CP/RD)
+    t, pp, tp = tl.copy(), pl.copy(), np.empty_like(T)
+    for k in range(len(p)):
+        dry = p[k] >= pl
+        end = np.where(dry, pl, p[k]); dp = (end-pp)/4
+        for _ in range(4):
+            r = qs(t, pp)
+            t = t+dp*(RD*t+LV*r)/(pp*(CP+LV*LV*r*EPS/(RD*t*t)))
+            pp = pp+dp
+        tp[k] = np.where(dry, t0*(p[k]/p0)**(RD/CP), t)
+    qp = np.where(p >= pl, q0, qs(tp, p))
+    tve = T*(1+.61*q)
+    b = G*(tp*(1+.61*qp)-tve)/tve
+    b = np.where(p <= p0, b, 0)
+    dz = np.gradient(z, axis=0)
+    cape = (np.maximum(b, 0)*dz).sum(0)
+    top = np.where(b > 0, z, -1).max(0)
+    cin = np.where(cape > 0, (np.minimum(b, 0)*dz*(z < top)).sum(0), 0)
+    low = (np.maximum(b, 0)*dz*(z <= 3000)).sum(0)
+    return cape, cin, low, at(tp, -p, -5e4), np.maximum(at(z, -p, -pl), 0)
+
+def fields(ds):
+    g = lambda n: np.ma.filled(ds[n][0], np.nan).astype(float)
+    p = g("P")+g("PB"); zs = (g("PH")+g("PHB"))/G; hgt = g("HGT")
+    z = (zs[1:]+zs[:-1])/2-hgt
+    T = (g("T")+300)*(p/1e5)**(RD/CP); q = np.maximum(g("QVAPOR"), 1e-8)
+    u, v = g("U"), g("V"); u = (u[..., 1:]+u[..., :-1])/2; v = (v[:, 1:]+v[:, :-1])/2
+    s, c = g("SINALPHA"), g("COSALPHA"); u, v = u*c-v*s, v*c+u*s
+    u10, v10 = g("U10"), g("V10"); u10, v10 = u10*c-v10*s, v10*c+u10*s
+    t2, q2, ps = g("T2"), g("Q2"), g("PSFC"); w10 = np.hypot(u10, v10)
+    F, out = lambda k: (k-273.15)*9/5+32, {}
+    def add(name, val, lo, hi, cmap="turbo", hide=None):
+        out[name] = (val, lo, hi, cmap, hide)
+    rh2 = np.clip(100*q2*ps/(EPS+q2)/es(t2), 0, 100); td2 = dewpt(q2, ps); tf = F(t2); mph = w10*2.237
+    wc = np.where((tf <= 50) & (mph > 3), 35.74+.6215*tf+(.4275*tf-35.75)*np.maximum(mph, 3)**.16, tf)
+    at_c = t2-273.15+.33*rh2/100*es(t2)/100-.7*w10-4
+    add("2m Temperature (F)", tf, 0, 110); add("2m Apparent Temperature (F)", at_c*9/5+32, 0, 110)
+    add("2m Wind Chill (F)", wc, 0, 110); add("2m Dew Point (F)", F(td2), 0, 75, "BrBG")
+    add("2m Relative Humidity (%)", rh2, 0, 100, "BrBG"); add("2m Theta-E (K)", thetae(t2, ps, q2), 270, 360)
+    add("10m Wind (kt)", w10*1.944, 0, 60)
+    pblh = g("PBLH"); spd = np.hypot(u, v); inpbl = z <= np.maximum(pblh, z[0]+1)
+    add("Wind Gust estimate (kt)", np.maximum(w10, np.where(inpbl, spd, 0).max(0))*1.944, 0, 80)
+    add("Mixing Height (m)", pblh, 0, 3000)
+    add("Ventilation Rate (m2/s)", pblh*(spd*inpbl).sum(0)/np.maximum(inpbl.sum(0), 1), 0, 20000)
+    add("Mean Sea Level Pressure (hPa)", ps*np.exp(G*hgt/(RD*(t2+.00325*hgt)))/100, 990, 1040)
+    rh = np.clip(100*q*p/(EPS+q)/es(T), 0, 100)
+    vort = np.gradient(v, ds.DX, axis=2)-np.gradient(u, ds.DY, axis=1)
+    for mb in (200, 300, 400, 500, 700, 850, 1000):
+        P = mb*100; iso = lambda x: np.where(P <= ps, at(x, -p, -P), np.nan)  # blank below ground
+        add(f"{mb}mb Wind (kt)", iso(spd)*1.944, 0, 150)
+        add(f"{mb}mb Temperature (C)", iso(T)-273.15, -70, 35)
+        add(f"{mb}mb Dew Point (C)", iso(dewpt(q, p))-273.15, -70, 25)
+        add(f"{mb}mb Relative Humidity (%)", iso(rh), 0, 100, "BrBG")
+        if mb in (500, 700, 850):
+            add(f"{mb}mb Cyclonic Vorticity (1e-5/s)", iso(vort)*1e5, 0, 40, "YlOrRd", 2)
+    dp = -np.gradient(p, axis=0)
+    add("Precipitable Water (in)", (q*dp).sum(0)/G/25.4, 0, 2)
+    m = p >= 3e4
+    add("IVT (kg/m/s)", np.hypot((q*u*dp*m).sum(0), (q*v*dp*m).sum(0))/G, 0, 1000)
+    cf = g("CLDFRA")*100
+    for n, sel in (("Total", p > 0), ("Low", p >= 68e3), ("Medium", (p < 68e3) & (p >= 44e3)), ("High", p < 44e3)):
+        add(f"{n} Cloud Cover (%)", np.where(sel, cf, 0).max(0), 0, 100, "Greys_r", 5)
+    r = g("REFL_10CM")
+    add("Composite Reflectivity (dBZ)", r.max(0), 5, 75, hide=5)
+    for km in (1, 4):
+        add(f"{km}km AGL Reflectivity (dBZ)", at(r, z, km*1000), 5, 75, hide=5)
+    add("263K Isothermal Reflectivity (dBZ)", at(r, -T, -263.15), 5, 75, hide=5)
+    add("Echo Top (kft)", np.where(r >= 18, z+hgt, 0).max(0)*.003281, 0, 50, hide=1)
+    zl = 10**(np.minimum(r, 56)/10)
+    add("Vertically Integrated Liquid (kg/m2)", (3.44e-6*zl**(4/7)*np.gradient(z, axis=0)).sum(0), 0, 60, hide=.5)
+    # parcels
+    low = p >= ps-1e4; n = np.maximum(low.sum(0), 1)
+    k = np.where(p >= ps-3e4, thetae(T, p, q), 0).argmax(0)[None]
+    pick = lambda a: np.take_along_axis(a, k, 0)[0]
+    parcels = {"Surface-Based": (t2, ps, q2),
+               "Mixed-Layer": ((T*(1e5/p)**(RD/CP)*low).sum(0)/n*(ps/1e5)**(RD/CP), ps, (q*low).sum(0)/n),
+               "Most-Unstable": (pick(T), pick(p), pick(q))}
+    res = {k_: parcel(T, p, q, z, *v_) for k_, v_ in parcels.items()}
+    for name, (cape, cin, low3, _, _) in res.items():
+        add(f"{name} CAPE (J/kg)", cape, 0, 4000, hide=25)
+        add(f"{name} CIN (J/kg)", cin, -300, 0, "viridis")
+    sb, ml, mu = res.values()
+    add("0-3km CAPE (J/kg)", sb[2], 0, 300, hide=5)
+    T5 = at(T, -p, -5e4)
+    add("Lifted Index (C)", T5-sb[3], -10, 15, "turbo_r"); add("Best Lifted Index, MU (C)", T5-mu[3], -10, 15, "turbo_r")
+    add("LCL Height (m)", ml[4], 0, 3000)
+    # shear and helicity (Bunkers right mover)
+    hs = np.arange(0, 6001, 250.)
+    hu = np.stack([at(u, z, h) if h else u10 for h in hs]); hv = np.stack([at(v, z, h) if h else v10 for h in hs])
+    su, sv = hu[-1]-hu[0], hv[-1]-hv[0]; mag = np.maximum(np.hypot(su, sv), .1)
+    cu, cv = hu.mean(0)+7.5*sv/mag, hv.mean(0)-7.5*su/mag
+    add("Storm Motion (kt)", np.hypot(cu, cv)*1.944, 0, 60)
+    srh = {}
+    for km in (1, 3):
+        a, b = hu[:km*4+1]-cu, hv[:km*4+1]-cv
+        srh[km] = (a[1:]*b[:-1]-a[:-1]*b[1:]).sum(0)
+        add(f"0-{km}km Storm Relative Helicity (m2/s2)", srh[km], 0, 500)
+        add(f"0-{km}km Energy Helicity Index", sb[0]*srh[km]/160000, 0, 5, hide=.1)
+    s1 = np.hypot(hu[4]-u10, hv[4]-v10); s6 = mag
+    add("0-1km Vertical Shear (kt)", s1*1.944, 0, 60); add("0-6km Vertical Shear (kt)", s6*1.944, 0, 100)
+    shr = np.where(s6 < 12.5, 0, np.minimum(s6, 30)/20)
+    stp = (ml[0]/1500)*np.clip((2000-ml[4])/1000, 0, 1)*(srh[1]/150)*shr*np.clip((200+ml[1])/150, 0, 1)
+    add("Significant Tornado Parameter", np.maximum(stp, 0), 0, 5, hide=.1)
+    add("Supercell Composite", np.maximum(mu[0]/1000*srh[3]/50*np.where(s6 < 10, 0, np.minimum(s6, 20)/20), 0), 0, 15, hide=.5)
+    # tropopause: first level above 500 hPa where lapse rate < 2 K/km
+    lapse = -np.gradient(T, axis=0)/np.gradient(z, axis=0)*1000
+    kt = ((lapse < 2) & (p < 5e4)).argmax(0)[None]
+    add("Tropopause Height (m)", np.where(kt[0] > 0, np.take_along_axis(z+hgt, kt, 0)[0], np.nan), 6000, 18000)
+    add("Tropopause Temperature (C)", np.where(kt[0] > 0, np.take_along_axis(T, kt, 0)[0]-273.15, np.nan), -80, -40)
+    # instantaneous 0-3 km updraft helicity
+    w = g("W"); w = (w[1:]+w[:-1])/2
+    add("0-3km Updraft Helicity, instant (m2/s2)", (np.maximum(w, 0)*vort*np.gradient(z, axis=0)*(z <= 3000)).sum(0), 0, 150, hide=5)
+    acc = {"rain": g("RAINNC")+g("RAINC"), "snow": g("SNOWNC")}
+    # Kuchera ratio from the warmest temperature below 500 hPa
+    tmax = np.where(p >= 5e4, T, 0).max(0)
+    acc["kratio"] = np.maximum(np.where(tmax > 271.16, 12+2*(271.16-tmax), 12+(271.16-tmax)), 0)
+    for key in ("UP_HELI_MAX", "HAIL_MAXK1", "HAIL_MAX2D"):
+        if key in ds.variables:
+            acc[key] = g(key)*(1 if key == "UP_HELI_MAX" else {"m": 39.37, "mm": .03937}.get(ds[key].units.strip(), 39.37))
+    return out, acc
+
+def main(outdir, files):
+    os.makedirs(outdir, exist_ok=True); files = sorted(files)
+    with Dataset(files[0]) as ds:
+        lat, lon = ds["XLAT"][0].filled(), ds["XLONG"][0].filled()
+    merc = lambda a: np.degrees(np.log(np.tan(np.pi/4+np.radians(a)/2)))
+    y = merc(lat); ny, nx = lat.shape
+    i = np.arange(ny*nx).reshape(ny, nx)
+    a, b, c, d = i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]
+    tri = mtri.Triangulation(lon.ravel(), y.ravel(), np.r_[np.c_[a.ravel(), b.ravel(), c.ravel()], np.c_[a.ravel(), c.ravel(), d.ravel()]])
+    W = 500; H = int(W*np.ptp(y)/np.ptp(lon))
+    gx, gy = np.meshgrid(np.linspace(lon.min(), lon.max(), W), np.linspace(y.max(), y.min(), H))
+    layers, hist = {}, []
+    def save(name, val, lo, hi, cmap, hide, h):
+        img = mtri.LinearTriInterpolator(tri, np.nan_to_num(val, nan=-9e9).ravel())(gx, gy).filled(-9e9)
+        rgba = plt.get_cmap(cmap)(np.clip((img-lo)/(hi-lo), 0, 1))
+        rgba[..., 3] = (img > -1e8) & (True if hide is None else img >= hide)
+        L = layers.setdefault(name, {"id": f"l{len(layers)}", "lo": lo, "hi": hi, "hours": []})
+        L["hours"].append(h); plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
+    for h, f in enumerate(files):  # one wrfout file per forecast hour
+        with Dataset(f) as ds:
+            out, acc = fields(ds)
+        hist.append(acc)
+        for name, spec in out.items():
+            save(name, *spec, h)
+        total = lambda j, k: hist[j][k]-hist[0][k]
+        for n in (0, 1, 3, 6, 12, 24):
+            if h >= n:
+                j = h-n if n else 0; tag = f"{n}h" if n else "Total"
+                save(f"{tag} Precipitation (in)", (acc["rain"]-hist[j]["rain"])/25.4, 0, 3, "YlGnBu", .01, h)
+                save(f"{tag} Snowfall 10:1 (in)", (acc["snow"]-hist[j]["snow"])*10/25.4, 0, 24, "cool", .1, h)
+        kuch = sum((np.maximum(hist[t]["snow"]-hist[t-1]["snow"], 0)*hist[t]["kratio"] for t in range(1, h+1)), 0*acc["snow"])
+        save("Total Snowfall Kuchera (in)", kuch/25.4, 0, 24, "cool", .1, h)
+        if "UP_HELI_MAX" in acc:
+            save("2-5km Updraft Helicity 1h Max", acc["UP_HELI_MAX"], 0, 200, "turbo", 5, h)
+            save("2-5km Updraft Helicity Run Max", np.max([x["UP_HELI_MAX"] for x in hist], 0), 0, 200, "turbo", 5, h)
+        if "HAIL_MAXK1" in acc:
+            save("Max Hail Size Surface (in)", acc["HAIL_MAXK1"], 0, 3, "turbo", .1, h)
+        if "HAIL_MAX2D" in acc:
+            save("Max Hail Size Run Max (in)", np.max([x["HAIL_MAX2D"] for x in hist], 0), 0, 3, "turbo", .1, h)
+    json.dump({"bounds": [[float(lat_) for lat_ in (lat.min(), lon.min())], [float(lat.max()), float(lon.max())]], "layers": layers},
+              open(f"{outdir}/layers.json", "w"))
+    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../web/map.html"), f"{outdir}/index.html")
+    print(len(layers), "layers")
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2:])
