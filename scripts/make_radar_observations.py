@@ -190,7 +190,7 @@ def main() -> int:
     max_offset = args.max_cycle_offset_minutes * 60.0
 
     for site in dict.fromkeys(s.upper() for s in args.sites):
-        candidates = sorted(args.input_dir.glob(f"{site}*"))
+        candidates = sorted(args.input_dir.rglob(f"{site}*"))
         candidates = [p for p in candidates if p.is_file() and not p.name.endswith(".part")]
         if not candidates:
             LOG.warning("%s: no input volume found; skipping", site)
