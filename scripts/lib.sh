@@ -35,6 +35,25 @@ hrrr_url() {
   echo "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${ymd}/conus/hrrr.t${hh}z.wrfnatf${ff}.grib2"
 }
 
+# Append HRRR soil temp/moisture (from wrfprs): add_soil YYYYMMDDHH FHR GRIBFILE
+add_soil() {
+  local url idx ranges r
+  local -a get=(curl -fsS --retry 5 --retry-delay 10 --retry-all-errors)
+  url=$(hrrr_url "$1" "$2")
+  url=${url/wrfnat/wrfprs}
+  idx=$("${get[@]}" "$url.idx") || die "could not fetch $url.idx"
+  ranges=$(awk -F: '
+    want {print start "-" $2-1; want=0}
+    $4=="TSOIL" || $4=="SOILW" {start=$2; want=1}
+    END {if (want) print start "-"}' <<< "$idx")
+  [[ $(wc -w <<< "$ranges") -eq 18 ]] || die "expected 18 soil records in $url"
+  for r in $ranges; do
+    "${get[@]}" -r "$r" -o soil.part "$url" || die "soil download failed ($r)"
+    cat soil.part >> "$3"
+  done
+  rm -f soil.part
+}
+
 # Newest HRRR cycle (UTC, YYYYMMDDHH) whose last needed forecast hour is already on S3.
 pick_cycle() {
   local now off t c
