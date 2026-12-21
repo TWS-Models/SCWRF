@@ -15,6 +15,11 @@ on:
         description: "Forecast length in hours (blank = value from config/domain.env)"
         required: false
         default: ""
+      save_wrfda_inputs:
+        description: "Save wrfinput_d01 and wrfbdy_d01 for historical WRFDA testing"
+        required: false
+        type: boolean
+        default: false
 
 # Never run two cycles at once; a late run waits for the previous one.
 concurrency:
@@ -33,6 +38,7 @@ jobs:
       cycle: ${{ steps.p.outputs.cycle }}
       hours: ${{ steps.p.outputs.hours }}
       matrix: ${{ steps.p.outputs.matrix }}
+      save_init: ${{ steps.p.outputs.save_init }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,6 +47,7 @@ jobs:
         env:
           REQUESTED_CYCLE: ${{ inputs.cycle }}
           REQUESTED_HOURS: ${{ inputs.fcst_hours }}
+          SAVE_INIT: ${{ github.event_name == 'workflow_dispatch' && inputs.save_wrfda_inputs || false }}
         run: |
           source scripts/lib.sh
           source config/domain.env
@@ -114,6 +121,7 @@ jobs:
           echo "cycle=$SELECTED" >> "$GITHUB_OUTPUT"
           echo "hours=$HOURS" >> "$GITHUB_OUTPUT"
           echo "matrix=[$(seq -s, 0 "$HOURS")]" >> "$GITHUB_OUTPUT"
+          echo "save_init=$SAVE_INIT" >> "$GITHUB_OUTPUT"
 
   wps:
     needs: plan
@@ -186,12 +194,13 @@ jobs:
           FCST_HOURS: ${{ needs.plan.outputs.hours }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NP: 4
+          SAVE_WRFDA_INPUTS: ${{ needs.plan.outputs.save_init }}
         run: |
           bash scripts/publish_live.sh & publisher=$!
           rc=0
           docker run --rm --ulimit stack=-1:-1 \
             -v "$PWD":/work \
-            -e CYCLE -e FCST_HOURS -e NP -e STAGE=model -e SKIP_TILES=1 \
+            -e CYCLE -e FCST_HOURS -e NP -e SAVE_WRFDA_INPUTS -e STAGE=model -e SKIP_TILES=1 \
             "$IMAGE" bash /work/scripts/run_cycle.sh || rc=$?
           echo "$rc" > /tmp/wrf_exit
           wait "$publisher" || true
@@ -209,6 +218,15 @@ jobs:
           path: out
           retention-days: 3
           if-no-files-found: ignore
+
+      - name: Upload WRFDA initialization bundle
+        if: always() && needs.plan.outputs.save_init == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wrfda-init-${{ needs.plan.outputs.cycle }}
+          path: out/initialization/
+          retention-days: 7
+          if-no-files-found: error
 
       # Only reached when the run succeeded, so the published page is always the last good forecast.
       - name: Add map layers (reuses the ones made during the run)
