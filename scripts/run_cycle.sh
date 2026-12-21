@@ -27,6 +27,8 @@ mkdir -p "$RUN/wps" "$RUN/wrf" "$OUT/logs"
 collect_logs() {
   cp "$RUN"/wps/*.log "$OUT/logs/" 2>/dev/null || true
   cp "$RUN"/wrf/rsl.* "$RUN"/wrf/*.log "$OUT/logs/" 2>/dev/null || true
+  cp "$RUN"/radar/*.log "$RUN"/radar/work/*.log "$OUT/logs/" 2>/dev/null || true
+  cp "$RUN"/radar/input/manifest.json "$RUN"/radar/output/*.json "$OUT/logs/" 2>/dev/null || true
 }
 trap collect_logs EXIT
 
