@@ -1,0 +1,97 @@
+name: historical-wrfda-radar-test
+
+# Manual historical experiment only. This never modifies the operational forecast.
+on:
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "UTC initialization cycle (must match the saved WRFDA artifact), YYYYMMDDHH"
+        required: true
+        default: "2026122116"
+        type: string
+      initialization_run_id:
+        description: "GitHub Actions run ID that produced wrfda-init-CYCLE"
+        required: true
+        default: "50855789349"
+        type: string
+      window_minutes:
+        description: "Maximum scan offset on either side of the model cycle"
+        required: true
+        default: "20"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  historical-radar-to-wrfda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out SCWRF
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-radar.txt
+
+      - name: Download matching WRFDA initialization artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: wrfda-init-${{ inputs.cycle }}
+          path: wrfda-init
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.initialization_run_id }}
+
+      - name: Verify initialization artifact and cycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s wrfda-init/wrfinput_d01
+          test -s wrfda-init/wrfbdy_d01
+          test -s wrfda-init/namelist.input
+          test -s wrfda-init/metadata.txt
+          (cd wrfda-init && sha256sum -c SHA256SUMS)
+          grep -Fx "cycle=${{ inputs.cycle }}" wrfda-init/metadata.txt
+          echo "Verified matching WRF initialization files."
+
+      - name: Download nearest NEXRAD Level II scans
+        run: |
+          python scripts/download_radar.py \
+            --cycle "${{ inputs.cycle }}" \
+            --window-minutes "${{ inputs.window_minutes }}" \
+            --sites KSOX KNKX KVTX KYUX \
+            --out radar-input
+
+      - name: Install radar processing dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-radar.txt
+
+      - name: Convert radar volumes to WRFDA radial-velocity observations
+        run: |
+          python scripts/make_radar_observations.py \
+            --cycle "${{ inputs.cycle }}" \
+            --input-dir radar-input \
+            --wrfinput wrfda-init/wrfinput_d01 \
+            --output radar-output/ob.radar \
+            --sites KSOX KNKX KVTX KYUX \
+            --max-cycle-offset-minutes "${{ inputs.window_minutes }}"
+
+      - name: Upload historical radar experiment
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wrfda-radar-test-${{ inputs.cycle }}
+          path: |
+            wrfda-init/metadata.txt
+            wrfda-init/SHA256SUMS
+            radar-input/
+            radar-output/
+          retention-days: 7
+          if-no-files-found: warn
