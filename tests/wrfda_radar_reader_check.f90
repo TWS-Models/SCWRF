@@ -8,7 +8,7 @@ program wrfda_radar_reader_check
   character(len=12) :: platform, station_name
   character(len=19) :: date_char
   character(len=5) :: station_platform
-  integer :: ios, nr, n, j, k, nobs, nlevels, levels, fm
+  integer :: ios, unit, nr, n, j, k, nobs, nlevels, levels, fm
   integer :: total_columns, total_levels, rv_valid, rf_echo, rf_no_echo
   integer :: rv_qc, rf_qc
   real :: station_lon, station_lat, station_elev
@@ -21,10 +21,10 @@ program wrfda_radar_reader_check
   end if
   call get_command_argument(1, filename)
 
-  open(newunit=10, file=trim(filename), status='old', action='read', iostat=ios)
+  open(newunit=unit, file=trim(filename), status='old', action='read', iostat=ios)
   if (ios /= 0) error stop 'Cannot open ob.radar'
 
-  read(10,'(A)',iostat=ios) line
+  read(unit,'(A)',iostat=ios) line
   if (ios /= 0) error stop 'Cannot read TOTAL NUMBER header'
   read(line(15:17),'(I3)',iostat=ios) nr
   if (ios /= 0 .or. nr < 1) error stop 'Invalid radar count in columns 15:17'
@@ -101,7 +101,7 @@ program wrfda_radar_reader_check
       ': columns=',nobs,', levels/column=',nlevels
   end do
 
-  close(10)
+  close(unit)
   write(*,'(A,I0)') 'WRFDA-format parse SUCCESS; radars=',nr
   write(*,'(A,I0)') 'Columns=',total_columns
   write(*,'(A,I0)') 'Level records=',total_levels
