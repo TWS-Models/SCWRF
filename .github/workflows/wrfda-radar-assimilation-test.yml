@@ -1,0 +1,279 @@
+name: wrfda-radar-assimilation-test
+
+# Historical/manual experiment. This workflow never changes the live forecast.
+on:
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "UTC cycle YYYYMMDDHH"
+        required: true
+        default: "2026122116"
+        type: string
+      initialization_run_id:
+        description: "Run ID containing wrfda-init-CYCLE"
+        required: true
+        default: "50855789349"
+        type: string
+      radar_run_id:
+        description: "Run ID containing wrfda-radar-test-CYCLE"
+        required: true
+        default: "50876765290"
+        type: string
+      wrfda_build_run_id:
+        description: "Run ID containing wrfda-4.7.1-ubuntu-gfortran"
+        required: true
+        default: "50878469716"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  radar-reader-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out SCWRF
+        uses: actions/checkout@v4
+
+      - name: Download WRFDA executable
+        uses: actions/download-artifact@v4
+        with:
+          name: wrfda-4.7.1-ubuntu-gfortran
+          path: wrfda-build
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.wrfda_build_run_id }}
+
+      - name: Download matching WRF initialization
+        uses: actions/download-artifact@v4
+        with:
+          name: wrfda-init-${{ inputs.cycle }}
+          path: wrfda-init
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.initialization_run_id }}
+
+      - name: Download matching radar observations
+        uses: actions/download-artifact@v4
+        with:
+          name: wrfda-radar-test-${{ inputs.cycle }}
+          path: radar-artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.radar_run_id }}
+
+      - name: Install WRFDA runtime libraries and diagnostics
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnetcdf-dev libnetcdff-dev libopenmpi-dev openmpi-bin netcdf-bin
+
+      - name: Verify all three input artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s wrfda-build/var/build/da_wrfvar.exe
+          test -s wrfda-init/wrfinput_d01
+          test -s wrfda-init/wrfbdy_d01
+          test -s wrfda-init/namelist.input
+          test -s wrfda-init/metadata.txt
+          test -s radar-artifact/radar-output/ob.radar
+          (cd wrfda-init && sha256sum -c SHA256SUMS)
+          grep -Fx "cycle=${{ inputs.cycle }}" wrfda-init/metadata.txt
+          chmod +x wrfda-build/var/build/da_wrfvar.exe
+          ldd wrfda-build/var/build/da_wrfvar.exe
+
+      - name: Check out WRF 4.7.1 runtime tables and generic CV3 statistics
+        run: |
+          git clone --depth 1 --branch v4.7.1 https://github.com/wrf-model/WRF.git WRFDA
+          test -s WRFDA/var/run/be.dat.cv3
+          test -s WRFDA/run/LANDUSE.TBL
+          mkdir -p wrfda-work
+          cp -a WRFDA/run/. wrfda-work/
+          cp WRFDA/var/run/be.dat.cv3 wrfda-work/be.dat
+          cp wrfda-build/var/build/da_wrfvar.exe wrfda-work/da_wrfvar.exe
+          cp wrfda-init/wrfinput_d01 wrfda-work/fg
+          cp radar-artifact/radar-output/ob.radar wrfda-work/ob.radar
+          cp wrfda-init/wrfbdy_d01 wrfda-work/wrfbdy_d01
+          cp wrfda-init/metadata.txt wrfda-work/
+          cp radar-artifact/radar-output/ob.radar.report.json wrfda-work/ 2>/dev/null || true
+
+      - name: Create isolated WRFDA radar-reader namelist
+        working-directory: wrfda-work
+        env:
+          CYCLE: ${{ inputs.cycle }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt
+          import os
+          cycle = dt.datetime.strptime(os.environ["CYCLE"], "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
+          stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S.0000")
+          start = cycle - dt.timedelta(minutes=20)
+          end = cycle + dt.timedelta(minutes=20)
+          text = f"""&wrfvar1
+          var4d = .false.,
+          print_detail_radar = .true.,
+          print_detail_obs = .true.,
+          /
+          &wrfvar2
+          analysis_accu = 1200,
+          /
+          &wrfvar3
+          ob_format = 2,
+          /
+          &wrfvar4
+          use_radarobs = .true.,
+          use_radar_rv = .true.,
+          use_radar_rf = .false.,
+          use_radar_rhv = .false.,
+          use_radar_rqv = .false.,
+          /
+          &wrfvar5
+          /
+          &wrfvar6
+          max_ext_its = 1,
+          ntmax = 50,
+          orthonorm_gradient = .true.,
+          /
+          &wrfvar7
+          cv_options = 3,
+          cloud_cv_options = 1,
+          /
+          &wrfvar8
+          /
+          &wrfvar9
+          /
+          &wrfvar10
+          test_transforms = .false.,
+          test_gradient = .false.,
+          /
+          &wrfvar11
+          /
+          &wrfvar12
+          /
+          &wrfvar13
+          /
+          &wrfvar14
+          /
+          &wrfvar15
+          /
+          &wrfvar16
+          /
+          &wrfvar17
+          /
+          &wrfvar18
+          analysis_date = "{stamp(cycle)}",
+          /
+          &wrfvar19
+          /
+          &wrfvar20
+          /
+          &wrfvar21
+          time_window_min = "{stamp(start)}",
+          /
+          &wrfvar22
+          time_window_max = "{stamp(end)}",
+          /
+          &time_control
+          start_year = {cycle.year},
+          start_month = {cycle.month},
+          start_day = {cycle.day},
+          start_hour = {cycle.hour},
+          end_year = {cycle.year},
+          end_month = {cycle.month},
+          end_day = {cycle.day},
+          end_hour = {cycle.hour},
+          /
+          &fdda
+          /
+          &domains
+          e_we = 101,
+          e_sn = 101,
+          e_vert = 45,
+          dx = 2500.,
+          dy = 2500.,
+          /
+          &dfi_control
+          /
+          &tc
+          /
+          &physics
+          mp_physics = 8,
+          ra_lw_physics = 4,
+          ra_sw_physics = 4,
+          sf_sfclay_physics = 1,
+          sf_surface_physics = 2,
+          bl_pbl_physics = 1,
+          cu_physics = 0,
+          num_soil_layers = 4,
+          /
+          &scm
+          /
+          &dynamics
+          /
+          &bdy_control
+          /
+          &grib2
+          /
+          &fire
+          /
+          &namelist_quilt
+          /
+          &perturbation
+          /
+          """
+          open("namelist.input", "w").write(text)
+          print("Created WRFDA namelist for", cycle.isoformat())
+          PY
+          test -s namelist.input
+          grep -E 'use_radarobs|use_radar_rv|cv_options|analysis_date' namelist.input
+
+      - name: Run official WRFDA radar observation reader
+        working-directory: wrfda-work
+        env:
+          NETCDF: /usr
+          OMPI_ALLOW_RUN_AS_ROOT: "1"
+          OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: "1"
+          OMPI_MCA_rmaps_base_oversubscribe: "1"
+        shell: bash
+        run: |
+          set -uo pipefail
+          rm -f wrfvar_output analysis_increment rsl.out.* rsl.error.*
+          ulimit -s unlimited || true
+          ldd ./da_wrfvar.exe
+          mpirun -np 1 ./da_wrfvar.exe 2>&1 | tee wrfda-run.log
+          rc=${PIPESTATUS[0]}
+          echo "WRFDA_EXIT_CODE=$rc" | tee -a wrfda-run.log
+          if [ "$rc" -ne 0 ]; then
+            echo "WRFDA failed; tail of diagnostics:"
+            tail -n 100 wrfda-run.log
+            exit "$rc"
+          fi
+          if [ ! -s wrfvar_output ]; then
+            echo "WRFDA exited without creating wrfvar_output."
+            tail -n 100 wrfda-run.log
+            exit 1
+          fi
+          ncdump -h wrfvar_output > wrfvar_output.header.txt
+          head -n 80 wrfvar_output.header.txt
+          echo "WRFDA_OUTPUT_CREATED=1" | tee -a wrfda-run.log
+
+      - name: Upload WRFDA reader test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wrfda-assimilation-test-${{ inputs.cycle }}
+          path: |
+            wrfda-work/namelist.input
+            wrfda-work/wrfda-run.log
+            wrfda-work/rsl.out.*
+            wrfda-work/rsl.error.*
+            wrfda-work/wrfvar_output
+            wrfda-work/wrfvar_output.header.txt
+            wrfda-work/analysis_increment
+            wrfda-work/ob.radar
+            wrfda-work/metadata.txt
+          if-no-files-found: warn
+          retention-days: 14
