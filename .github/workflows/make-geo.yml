@@ -1,0 +1,55 @@
+name: make-geo
+
+# One-time (re-run only if you change the domain in config/domain.env).
+# Downloads the WPS_GEOG static dataset, runs geogrid, and commits static/geo_em.d01.nc
+# plus static/domain.png (a map of the domain to sanity-check).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: read
+
+jobs:
+  geogrid:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Download WPS_GEOG (high-res mandatory fields, streamed)
+        run: |
+          sudo mkdir -p /geog_dl && sudo chown "$USER" /geog_dl
+          curl -fL --retry 5 --retry-delay 10 \
+            https://www2.mmm.ucar.edu/wrf/src/wps_files/geog_high_res_mandatory.tar.gz \
+            | tar -xz -C /geog_dl
+          topo=$(find /geog_dl -maxdepth 3 -type d -name topo_gmted2010_30s | head -n1)
+          [ -n "$topo" ] || { echo "topo_gmted2010_30s not found after extraction"; ls -R /geog_dl | head -50; exit 1; }
+          echo "GEOG_ROOT=$(dirname "$topo")" >> "$GITHUB_ENV"
+          df -h /
+
+      - name: Run geogrid in the WRF image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
+          docker run --rm -v "$PWD":/work -v "$GEOG_ROOT":/geog:ro "$IMAGE" bash /work/scripts/make_geo.sh
+          sudo chown -R "$(id -u):$(id -g)" static
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: domain
+          path: static/domain.png
+
+      - name: Commit geo_em.d01.nc
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add static/geo_em.d01.nc static/domain.png
+          git commit -m "Add geo_em.d01.nc for the current domain" || echo "nothing to commit"
+          git push
