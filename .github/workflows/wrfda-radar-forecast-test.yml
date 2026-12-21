@@ -1,0 +1,134 @@
+name: wrfda-radar-forecast-test
+
+# Isolated one-hour forecast initialized from WRFDA analysis.
+# Does not publish or modify the operational forecast.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "Analysis cycle YYYYMMDDHH UTC"
+        required: true
+        default: "2026122116"
+        type: string
+      initialization_run_id:
+        description: "Run ID containing wrfda-init-CYCLE"
+        required: true
+        default: "50855789349"
+        type: string
+      assimilation_run_id:
+        description: "Run ID containing wrfda-assimilation-test-CYCLE"
+        required: true
+        default: "50881959527"
+        type: string
+      np:
+        description: "MPI ranks for the short test forecast"
+        required: true
+        default: "4"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  packages: read
+
+jobs:
+  forecast-from-radar-analysis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out SCWRF
+        uses: actions/checkout@v4
+
+      - name: Download WRFDA analysis
+        uses: actions/download-artifact@v4
+        with:
+          name: wrfda-assimilation-test-${{ inputs.cycle }}
+          path: da-artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.assimilation_run_id }}
+
+      - name: Download matching WRF boundary and model namelist
+        uses: actions/download-artifact@v4
+        with:
+          name: wrfda-init-${{ inputs.cycle }}
+          path: init-artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.initialization_run_id }}
+
+      - name: Validate analysis and matching initialization
+        run: |
+          set -euo pipefail
+          test -s da-artifact/wrfvar_output
+          test -s init-artifact/wrfbdy_d01
+          test -s init-artifact/namelist.input
+          grep -Fx "cycle=${{ inputs.cycle }}" init-artifact/metadata.txt
+          (cd init-artifact && sha256sum -c SHA256SUMS)
+          sudo apt-get update
+          sudo apt-get install -y netcdf-bin
+
+      - name: Pull the same WRF 4.7.1 model image used by SCWRF
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Run one-hour WRF forecast from radar-adjusted analysis
+        env:
+          NP: ${{ inputs.np }}
+        run: |
+          set -euo pipefail
+          mkdir -p radar-forecast
+          cp da-artifact/wrfvar_output radar-forecast/wrfinput_d01
+          cp init-artifact/wrfbdy_d01 radar-forecast/
+          cp init-artifact/namelist.input radar-forecast/
+          cp init-artifact/metadata.txt radar-forecast/
+          ncdump -h radar-forecast/wrfinput_d01 > radar-forecast/analysis-header.txt
+          docker run --rm --ulimit stack=-1:-1 \
+            -v "$PWD/radar-forecast":/work \
+            -e NP \
+            "$IMAGE" bash -lc '
+              set -euo pipefail
+              cd /work
+              cp -a /opt/WRF/run/. .
+              # Keep the exact model namelist from the matching real.exe initialization.
+              test -s namelist.input
+              test -s wrfinput_d01
+              test -s wrfbdy_d01
+              chmod +x wrf.exe
+              echo "Starting WRF from WRFDA wrfvar_output"
+              ulimit -s unlimited || true
+              mpirun -np "$NP" ./wrf.exe > wrf.log 2>&1 || rc=$?
+              rc=${rc:-0}
+              echo "WRF_EXIT_CODE=$rc" | tee -a wrf.log
+              if [ "$rc" -ne 0 ] || ! grep -q "SUCCESS COMPLETE WRF" rsl.error.0000; then
+                tail -n 100 wrf.log || true
+                tail -n 100 rsl.error.0000 || true
+                exit 1
+              fi
+              ls -lh wrfout_d01_*
+              test -s wrfout_d01_2026-12-21_16:00:00
+              test -s wrfout_d01_2026-12-21_17:00:00
+              echo "RADAR_ASSIMILATED_WRF_FORECAST_SUCCESS=1"
+            '
+
+      - name: Upload radar-assimilated forecast and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radar-assimilated-forecast-${{ inputs.cycle }}
+          path: |
+            radar-forecast/wrfinput_d01
+            radar-forecast/wrfbdy_d01
+            radar-forecast/namelist.input
+            radar-forecast/metadata.txt
+            radar-forecast/analysis-header.txt
+            radar-forecast/wrf.log
+            radar-forecast/rsl.out.*
+            radar-forecast/rsl.error.*
+            radar-forecast/wrfout_d01_*
+          if-no-files-found: warn
+          retention-days: 14
