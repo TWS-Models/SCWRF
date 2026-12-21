@@ -1,6 +1,13 @@
 name: nexrad-radar-qc
 
 on:
+  push:
+    branches: ["feature/radar-qc-stage"]
+    paths:
+      - "scripts/download_radar.py"
+      - "scripts/qc_radar.py"
+      - "tests/**"
+      - ".github/workflows/nexrad-radar-qc.yml"
   pull_request:
     paths:
       - "scripts/download_radar.py"
@@ -24,7 +31,7 @@ permissions:
 
 jobs:
   syntax-tests:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
