@@ -80,9 +80,14 @@ done
 ln -s ../wps/met_em.d01.*.nc .
 
 first=$(ls met_em.d01.*.nc | head -n1)
-NUM_METGRID_LEVELS=$(ncdump -h "$first" | awk '/:NUM_METGRID_LEVELS/ {print $3}')
-NUM_METGRID_SOIL_LEVELS=$(ncdump -h "$first" | awk '/:NUM_METGRID_SOIL_LEVELS/ {print $3}')
-[[ -n $NUM_METGRID_LEVELS && -n $NUM_METGRID_SOIL_LEVELS ]] || die "could not read level counts from $first"
+# num_metgrid_levels is a netCDF dimension; NUM_METGRID_SOIL_LEVELS is a global attribute.
+hdr=$(ncdump -h "$first")
+NUM_METGRID_LEVELS=$(awk 'tolower($1)=="num_metgrid_levels" {print $3; exit}' <<< "$hdr")
+NUM_METGRID_SOIL_LEVELS=$(awk 'toupper($1)==":NUM_METGRID_SOIL_LEVELS" {print $3; exit}' <<< "$hdr")
+if [[ -z $NUM_METGRID_LEVELS || -z $NUM_METGRID_SOIL_LEVELS ]]; then
+  grep -i -E 'metgrid|soil|st_layers|sm_layers' <<< "$hdr" || true
+  die "could not read level counts from $first (levels='${NUM_METGRID_LEVELS}' soil='${NUM_METGRID_SOIL_LEVELS}')"
+fi
 echo "== met_em levels: $NUM_METGRID_LEVELS, soil levels: $NUM_METGRID_SOIL_LEVELS"
 
 RUN_HOURS=$FCST_HOURS
