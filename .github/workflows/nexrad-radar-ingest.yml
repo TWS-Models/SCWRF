@@ -24,6 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate downloader syntax
+        run: python3 -m py_compile scripts/download_radar.py
+
       - name: Download nearest NEXRAD Level II scans
         run: |
           python3 scripts/download_radar.py \
