@@ -156,14 +156,20 @@ def main(outdir, files):
     tri = mtri.Triangulation(lon.ravel(), y.ravel(), np.r_[np.c_[a.ravel(), b.ravel(), c.ravel()], np.c_[a.ravel(), c.ravel(), d.ravel()]])
     W = 500; H = int(W*np.ptp(y)/np.ptp(lon))
     gx, gy = np.meshgrid(np.linspace(lon.min(), lon.max(), W), np.linspace(y.max(), y.min(), H))
-    layers, hist = {}, []
+    index = f"{outdir}/layers.json"
+    layers = json.load(open(index))["layers"] if os.path.exists(index) else {}
+    hist = []
+    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../web/map.html"), f"{outdir}/index.html")
     def save(name, val, lo, hi, cmap, hide, h):
         img = mtri.LinearTriInterpolator(tri, np.nan_to_num(val, nan=-9e9).ravel())(gx, gy).filled(-9e9)
         rgba = plt.get_cmap(cmap)(np.clip((img-lo)/(hi-lo), 0, 1))
         rgba[..., 3] = (img > -1e8) & (True if hide is None else img >= hide)
         L = layers.setdefault(name, {"id": f"l{len(layers)}", "lo": lo, "hi": hi, "hours": []})
-        L["hours"].append(h); plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
+        L["hours"] += [] if h in L["hours"] else [h]; plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
     for h, f in enumerate(files):  # one wrfout file per forecast hour
+        done = f"{outdir}/acc_{h}.npz"  # written last, so it marks a finished hour
+        if os.path.exists(done):
+            hist.append(dict(np.load(done))); continue
         with Dataset(f) as ds:
             out, acc = fields(ds)
         hist.append(acc)
@@ -184,9 +190,9 @@ def main(outdir, files):
             save("Max Hail Size Surface (in)", acc["HAIL_MAXK1"], 0, 3, "turbo", .1, h)
         if "HAIL_MAX2D" in acc:
             save("Max Hail Size Run Max (in)", np.max([x["HAIL_MAX2D"] for x in hist], 0), 0, 3, "turbo", .1, h)
-    json.dump({"bounds": [[float(lat_) for lat_ in (lat.min(), lon.min())], [float(lat.max()), float(lon.max())]], "layers": layers},
-              open(f"{outdir}/layers.json", "w"))
-    shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../web/map.html"), f"{outdir}/index.html")
+        np.savez(done, **acc)
+        json.dump({"bounds": [[float(lat_) for lat_ in (lat.min(), lon.min())], [float(lat.max()), float(lon.max())]], "layers": layers},
+                  open(index, "w"))
     print(len(layers), "layers")
 
 if __name__ == "__main__":
