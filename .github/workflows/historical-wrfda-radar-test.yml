@@ -83,6 +83,15 @@ jobs:
             --sites KSOX KNKX KVTX KYUX \
             --max-cycle-offset-minutes "${{ inputs.window_minutes }}"
 
+      - name: Check ob.radar with WRFDA Fortran input formats
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran
+          gfortran -O2 -fcheck=all -Wall -Wextra \
+            tests/wrfda_radar_reader_check.f90 \
+            -o /tmp/wrfda_radar_reader_check
+          /tmp/wrfda_radar_reader_check radar-output/ob.radar
+
       - name: Upload historical radar experiment
         if: always()
         uses: actions/upload-artifact@v4
