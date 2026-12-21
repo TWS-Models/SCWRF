@@ -22,6 +22,8 @@ while true; do
       docker run --rm --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/plot.py fcst --cycle "$(date -u -d "${files[0]:11:10} ${files[0]:22:2}:00" +%Y%m%d%H)" \
         --outdir /work/live_out --wrfout "${files[@]/#//work/run/wrf/}" && done_frames=${#files[@]}
+      docker run --rm --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
+        python3 /work/scripts/tiles.py /work/live_out/map "${files[@]/#//work/run/wrf/}" || echo "map layers failed"
     fi
   fi
   if (( finished )); then
@@ -30,6 +32,7 @@ while true; do
 
   rm -rf /tmp/pub && git init -q -b live /tmp/pub
   cp live_out/*.png /tmp/pub/ 2>/dev/null
+  mkdir -p /tmp/pub/map && cp live_out/map/{*.png,layers.json} /tmp/pub/map/ 2>/dev/null
   printf '{"stage":"%s","percent":%d,"frames":%d,"updated":%d,"run":"%s"}\n' \
     "$stage" "$pct" "$done_frames" "$(date +%s)" "$GITHUB_RUN_NUMBER" > /tmp/pub/status.json
   git -C /tmp/pub add -A
