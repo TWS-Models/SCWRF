@@ -185,6 +185,7 @@ jobs:
           CYCLE: ${{ needs.plan.outputs.cycle }}
           FCST_HOURS: ${{ needs.plan.outputs.hours }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NP: 4
         run: |
           bash scripts/publish_live.sh & publisher=$!
           rc=0
