@@ -1,0 +1,60 @@
+name: build-wrfda-471
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-wrfda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Install WRFDA build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential gfortran csh m4 perl \
+            libnetcdf-dev libnetcdff-dev \
+            libopenmpi-dev openmpi-bin
+
+      - name: Check out matching WRF 4.7.1 source
+        run: |
+          git clone --depth 1 --branch v4.7.1 https://github.com/wrf-model/WRF.git WRFDA
+          cd WRFDA
+          git describe --tags --exact-match
+
+      - name: Configure WRFDA with GNU and OpenMPI
+        working-directory: WRFDA
+        env:
+          NETCDF: /usr
+        run: |
+          set -euo pipefail
+          # WRF 4.7.1 configure menu: GNU Fortran + OpenMPI on Linux x86_64,
+          # followed by basic nesting. The wrfda argument enables DA_CORE.
+          printf '34\n1\n' | ./configure wrfda
+          test -s configure.wrf
+          grep -q 'DA_CORE=1' configure.wrf
+
+      - name: Compile WRFDA utilities and da_wrfvar.exe
+        working-directory: WRFDA
+        env:
+          NETCDF: /usr
+        run: |
+          set -o pipefail
+          ./compile -j 2 all_wrfvar 2>&1 | tee compile-wrfda.log
+          test -x var/build/da_wrfvar.exe
+          file var/build/da_wrfvar.exe
+
+      - name: Upload WRFDA executable and build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wrfda-4.7.1-ubuntu-gfortran
+          path: |
+            WRFDA/var/build/da_wrfvar.exe
+            WRFDA/compile-wrfda.log
+            WRFDA/configure.wrf
+          if-no-files-found: warn
+          retention-days: 14
