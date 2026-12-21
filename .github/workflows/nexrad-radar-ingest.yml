@@ -1,0 +1,44 @@
+name: nexrad-radar-ingest
+
+# Historical/manual test only. This workflow does not change the live WRF forecast.
+on:
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "HRRR analysis cycle, YYYYMMDDHH in UTC"
+        required: true
+        type: string
+      window_minutes:
+        description: "Radar scan window on either side of the cycle"
+        required: false
+        default: "20"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  download-radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate downloader syntax
+        run: python3 -m py_compile scripts/download_radar.py
+
+      - name: Download nearest NEXRAD Level II scans
+        run: |
+          python3 scripts/download_radar.py \
+            --cycle "${{ inputs.cycle }}" \
+            --window-minutes "${{ inputs.window_minutes }}" \
+            --sites KSOX KNKX KVTX KYUX \
+            --out radar-input
+
+      - name: Upload radar inputs and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexrad-${{ inputs.cycle }}
+          path: radar-input/
+          retention-days: 7
+          if-no-files-found: error
