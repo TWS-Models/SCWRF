@@ -16,6 +16,11 @@ class ConverterHelperTests(unittest.TestCase):
         self.assertEqual(value.strftime("%Y%m%d%H"), "2026122100")
         self.assertEqual(value.utcoffset().total_seconds(), 0)
 
+    def test_scan_time_from_nexrad_filename(self):
+        value = MODULE.scan_time_from_name("KSOX20261221_000123_V06")
+        self.assertEqual(value.strftime("%Y%m%d_%H%M%S"), "20261221_000123")
+        self.assertEqual(value.utcoffset().total_seconds(), 0)
+
     def test_parse_cycle_rejects_bad_input(self):
         with self.assertRaises(Exception):
             MODULE.parse_cycle("2026-12-21T00")
