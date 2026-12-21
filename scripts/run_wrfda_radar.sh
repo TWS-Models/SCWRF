@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Mandatory radial-velocity radar assimilation. Called after real.exe and before wrf.exe.
+set -euo pipefail
+
+: "${CYCLE:?CYCLE must be YYYYMMDDHH}"
+REPO=${REPO:-/work}
+WRF_DIR=${WRF_DIR:-$REPO/run/wrf}
+RADAR_DIR=${RADAR_DIR:-$REPO/run/radar}
+source "$REPO/config/domain.env"
+
+mkdir -p "$RADAR_DIR/input" "$RADAR_DIR/output" "$RADAR_DIR/work"
+cd "$RADAR_DIR"
+
+echo "== downloading available NEXRAD Level II scans for $CYCLE"
+set +e
+python3 "$REPO/scripts/download_radar.py" --cycle "$CYCLE" --out "$RADAR_DIR/input"
+download_rc=$?
+set -e
+if [[ $download_rc -ne 0 ]]; then
+  cat "$RADAR_DIR/input/manifest.json" 2>/dev/null || true
+  die "No usable NEXRAD Level II radar station is available; refusing baseline forecast."
+fi
+
+echo "== converting available radar volumes to WRFDA ob.radar"
+python3 "$REPO/scripts/make_radar_observations.py" \
+  --cycle "$CYCLE" \
+  --input-dir "$RADAR_DIR/input" \
+  --wrfinput "$WRF_DIR/wrfinput_d01" \
+  --output "$RADAR_DIR/output/ob.radar"
+test -s "$RADAR_DIR/output/ob.radar" || die "Radar converter produced no ob.radar file"
+grep -q '^TOTAL NUMBER = *[1-9]' "$RADAR_DIR/output/ob.radar" || die "ob.radar contains no usable radar sites"
+
+WORK="$RADAR_DIR/work"
+rm -rf "$WORK"
+mkdir -p "$WORK"
+cp -a /opt/WRF/run/. "$WORK/"
+cp /opt/WRF/var/run/be.dat.cv3 "$WORK/be.dat"
+cp /opt/WRFDA/var/build/da_wrfvar.exe "$WORK/da_wrfvar.exe"
+cp "$WRF_DIR/wrfinput_d01" "$WORK/fg"
+cp "$WRF_DIR/wrfbdy_d01" "$WORK/wrfbdy_d01"
+cp "$RADAR_DIR/output/ob.radar" "$WORK/ob.radar"
+cp "$RADAR_DIR/input/manifest.json" "$WORK/radar-manifest.json"
+cp "$RADAR_DIR/output/ob.radar.report.json" "$WORK/"
+
+python3 - "$WORK/namelist.input" "$CYCLE" "$DX" "$E_WE" "$E_SN" "$E_VERT" <<'PY'
+import datetime as dt
+import sys
+path, cycle_text, dx, e_we, e_sn, e_vert = sys.argv[1:]
+cycle = dt.datetime.strptime(cycle_text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
+stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S.0000")
+start, end = cycle - dt.timedelta(minutes=20), cycle + dt.timedelta(minutes=20)
+text = f"""&wrfvar1
+ var4d = .false.,
+ print_detail_radar = .true.,
+ print_detail_obs = .true.,
+/
+&wrfvar2
+ analysis_accu = 1200,
+/
+&wrfvar3
+ ob_format = 2,
+/
+&wrfvar4
+ use_radarobs = .true.,
+ use_radar_rv = .true.,
+ use_radar_rf = .false.,
+ use_radar_rhv = .false.,
+ use_radar_rqv = .false.,
+/
+&wrfvar5
+/
+&wrfvar6
+ max_ext_its = 1,
+ ntmax = 50,
+ orthonorm_gradient = .true.,
+/
+&wrfvar7
+ cv_options = 3,
+ cloud_cv_options = 1,
+/
+&wrfvar8
+/
+&wrfvar9
+/
+&wrfvar10
+ test_transforms = .false.,
+ test_gradient = .false.,
+/
+&wrfvar11
+/
+&wrfvar12
+/
+&wrfvar13
+/
+&wrfvar14
+/
+&wrfvar15
+/
+&wrfvar16
+/
+&wrfvar17
+/
+&wrfvar18
+ analysis_date = "{stamp(cycle)}",
+/
+&wrfvar19
+/
+&wrfvar20
+/
+&wrfvar21
+ time_window_min = "{stamp(start)}",
+/
+&wrfvar22
+ time_window_max = "{stamp(end)}",
+/
+&time_control
+ start_year = {cycle.year},
+ start_month = {cycle.month},
+ start_day = {cycle.day},
+ start_hour = {cycle.hour},
+ end_year = {cycle.year},
+ end_month = {cycle.month},
+ end_day = {cycle.day},
+ end_hour = {cycle.hour},
+/
+&fdda
+/
+&domains
+ e_we = {e_we},
+ e_sn = {e_sn},
+ e_vert = {e_vert},
+ dx = {dx}.,
+ dy = {dx}.,
+/
+&dfi_control
+/
+&tc
+/
+&physics
+ mp_physics = 8,
+ ra_lw_physics = 4,
+ ra_sw_physics = 4,
+ sf_sfclay_physics = 1,
+ sf_surface_physics = 2,
+ bl_pbl_physics = 1,
+ cu_physics = 0,
+ num_soil_layers = 4,
+/
+&scm
+/
+&dynamics
+/
+&bdy_control
+/
+&grib2
+/
+&fire
+/
+&namelist_quilt
+/
+&perturbation
+/
+"""
+open(path, "w").write(text)
+PY
+
+cd "$WORK"
+test -x ./da_wrfvar.exe
+test -s fg && test -s wrfbdy_d01 && test -s ob.radar && test -s be.dat
+ulimit -s unlimited || true
+echo "== running WRFDA 3DVAR radial-velocity assimilation"
+set +e
+mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
+rc=$?
+set -e
+if [[ $rc -ne 0 ]]; then tail -n 100 wrfda.log || true; die "WRFDA exited with status $rc"; fi
+if [[ ! -s wrfvar_output ]]; then tail -n 100 wrfda.log || true; die "WRFDA did not create wrfvar_output"; fi
+cp wrfvar_output "$WRF_DIR/wrfinput_d01"
+cp wrfda.log "$RADAR_DIR/wrfda.log"
+cp rsl.out.* rsl.error.* "$RADAR_DIR/" 2>/dev/null || true
+cp wrfvar_output "$RADAR_DIR/wrfvar_output"
+echo "== WRFDA assimilation complete; radar-adjusted analysis installed as wrfinput_d01"
