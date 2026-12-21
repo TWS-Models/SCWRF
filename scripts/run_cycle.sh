@@ -112,4 +112,5 @@ echo "== wrf.exe finished in $((SECONDS / 60)) min"
 # ---- plots -----------------------------------------------------------------
 echo "== plotting"
 python3 "$REPO/scripts/plot.py" fcst --wrfout "$RUN"/wrf/wrfout_d01_* --outdir "$OUT/site" --cycle "$CYCLE"
+python3 "$REPO/scripts/tiles.py" "$OUT/site/map" "$RUN"/wrf/wrfout_d01_* || echo "map layers failed"
 echo "== done: $OUT/site"
