@@ -50,6 +50,8 @@ RUN set -eux; \
     find /opt/WRF /opt/WPS \( -name '*.o' -o -name '*.a' -o -name '*.mod' \) -delete; \
     rm -rf /opt/WRF/test /opt/WRF/doc /opt/WPS/.git
 
+COPY requirements-radar.txt /tmp/requirements-radar.txt
+
 # Build the matching WRFDA 4.7.1 radial-velocity assimilation executable.
 # Keep it in a separate source tree so the operational WRF model build remains unchanged.
 RUN set -eux; \
@@ -62,7 +64,7 @@ RUN set -eux; \
     ./compile -j "${BUILD_JOBS}" all_wrfvar > compile-wrfda.log 2>&1 || { tail -n 100 compile-wrfda.log; exit 1; }; \
     test -x var/build/da_wrfvar.exe; \
     test -s /opt/WRF/var/run/be.dat.cv3; \
-    python3 -m pip install --no-cache-dir -r /work/requirements-radar.txt; \
+    python3 -m pip install --no-cache-dir -r /tmp/requirements-radar.txt; \
     find /opt/WRFDA \( -name '*.o' -o -name '*.a' -o -name '*.mod' \) -delete; \
     rm -rf /opt/WRFDA/test /opt/WRFDA/doc /opt/WRFDA/.git
 
