@@ -26,6 +26,7 @@ permissions:
   packages: read
 
 jobs:
+
   plan:
     runs-on: ubuntu-latest
     outputs:
@@ -35,28 +36,84 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Choose cycle and length (scheduled runs)
-        id: sched
-        if: github.event_name == 'schedule'
-        run: |
-          t=$(( ($(date -u +%s) - 7200) / 10800 * 10800 ))
-          hh=$(date -u -d "@$t" +%H)
-          hours=6
-          (( 10#$hh % 6 == 0 )) && hours=24
-          echo "cycle=$(date -u -d "@$t" +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
-          echo "hours=$hours" >> "$GITHUB_OUTPUT"
-
-      - id: p
+      - name: Find newest fully completed HRRR cycle
+        id: p
         env:
-          CYCLE: ${{ inputs.cycle || steps.sched.outputs.cycle }}
-          FCST_HOURS: ${{ inputs.fcst_hours || steps.sched.outputs.hours }}
+          REQUESTED_CYCLE: ${{ inputs.cycle }}
+          REQUESTED_HOURS: ${{ inputs.fcst_hours }}
         run: |
           source scripts/lib.sh
           source config/domain.env
-          [[ -n $CYCLE ]] || CYCLE=$(pick_cycle) || die "no HRRR cycle available"
-          echo "cycle=$CYCLE" >> "$GITHUB_OUTPUT"
-          echo "hours=$FCST_HOURS" >> "$GITHUB_OUTPUT"
-          echo "matrix=[$(seq -s, 0 "$FCST_HOURS")]" >> "$GITHUB_OUTPUT"
+
+          HOURS="${REQUESTED_HOURS:-${FCST_HOURS:-6}}"
+
+          echo "Requested forecast length: ${HOURS} hours"
+
+          # Validate forecast length.
+          if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 0 || HOURS > 48 )); then
+            echo "Invalid forecast length: $HOURS"
+            exit 1
+          fi
+
+          check_cycle() {
+            local cycle="$1"
+            local day="${cycle:0:8}"
+            local hour="${cycle:8:2}"
+
+            echo "Checking HRRR cycle: $cycle"
+
+            # Check EVERY required forecast hour.
+            for fhr in $(seq 0 "$HOURS"); do
+              local fh
+              printf -v fh "%02d" "$fhr"
+
+              local url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${day}/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
+
+              if ! curl -fsSI --max-time 20 "$url" >/dev/null 2>&1; then
+                echo "  Missing: f${fh}"
+                return 1
+              fi
+            done
+
+            echo "  COMPLETE: all forecast files available!"
+            return 0
+          }
+
+          SELECTED=""
+
+          if [[ -n "$REQUESTED_CYCLE" ]]; then
+            # Manual cycle: use exactly the requested cycle.
+            if check_cycle "$REQUESTED_CYCLE"; then
+              SELECTED="$REQUESTED_CYCLE"
+            else
+              echo "Requested HRRR cycle is incomplete."
+              exit 1
+            fi
+          else
+            # Automatic mode: search newest cycle first.
+            for back in $(seq 0 48); do
+              t=$(date -u -d "$back hours ago" +%Y%m%d%H)
+
+              if check_cycle "$t"; then
+                SELECTED="$t"
+                break
+              fi
+            done
+          fi
+
+          if [[ -z "$SELECTED" ]]; then
+            echo "No complete HRRR cycle found in the last 48 hours."
+            exit 1
+          fi
+
+          echo "=================================="
+          echo "SELECTED HRRR CYCLE: $SELECTED"
+          echo "FORECAST LENGTH: ${HOURS} hours"
+          echo "=================================="
+
+          echo "cycle=$SELECTED" >> "$GITHUB_OUTPUT"
+          echo "hours=$HOURS" >> "$GITHUB_OUTPUT"
+          echo "matrix=[$(seq -s, 0 "$HOURS")]" >> "$GITHUB_OUTPUT"
 
   wps:
     needs: plan
