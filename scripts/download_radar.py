@@ -152,7 +152,7 @@ def main() -> int:
     if downloaded == 0:
         return 2
     if failures:
-        return 1
+        print(f"WARNING: {len(failures)} radar station(s) failed; continuing with {downloaded} usable station(s).")
     return 0
 
 

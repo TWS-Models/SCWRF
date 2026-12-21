@@ -3,7 +3,7 @@ name: wrf-forecast
 on:
   schedule:
     # 2 h after each 00/03/.../21z HRRR cycle, so its files are on S3.
-    # Minute 17 (not :00-:10): GitHub drops scheduled runs in the busiest minutes.
+    # Minute 11 avoids the busiest :00-:10 scheduling window.
     - cron: "11 2-23/3 * * *"
   workflow_dispatch:
     inputs:
@@ -45,6 +45,7 @@ jobs:
       - name: Find newest fully completed HRRR cycle
         id: p
         env:
+          EVENT_NAME: ${{ github.event_name }}
           REQUESTED_CYCLE: ${{ inputs.cycle }}
           REQUESTED_HOURS: ${{ inputs.fcst_hours }}
           SAVE_INIT: ${{ github.event_name == 'workflow_dispatch' && inputs.save_wrfda_inputs || false }}
@@ -52,72 +53,40 @@ jobs:
           source scripts/lib.sh
           source config/domain.env
 
-          HOURS="${REQUESTED_HOURS:-${FCST_HOURS:-6}}"
-
-          echo "Requested forecast length: ${HOURS} hours"
-
-          # Validate forecast length.
-          if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 0 || HOURS > 48 )); then
-            echo "Invalid forecast length: $HOURS"
-            exit 1
-          fi
-
-          check_cycle() {
-            local cycle="$1"
-            local day="${cycle:0:8}"
-            local hour="${cycle:8:2}"
-
-            echo "Checking HRRR cycle: $cycle"
-
-            # Check EVERY required forecast hour.
-            for fhr in $(seq 0 "$HOURS"); do
-              local fh
-              printf -v fh "%02d" "$fhr"
-
-              local url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${day}/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
-
-              if ! curl -fsSI --max-time 20 "$url" >/dev/null 2>&1; then
-                echo "  Missing: f${fh}"
-                return 1
-              fi
-            done
-
-            echo "  COMPLETE: all forecast files available!"
-            return 0
-          }
-
-          SELECTED=""
-
-          if [[ -n "$REQUESTED_CYCLE" ]]; then
-            # Manual cycle: use exactly the requested cycle.
-            if check_cycle "$REQUESTED_CYCLE"; then
-              SELECTED="$REQUESTED_CYCLE"
-            else
-              echo "Requested HRRR cycle is incomplete."
-              exit 1
-            fi
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            # Cron fires :11, two hours after the intended HRRR analysis.
+            SELECTED=$(date -u -d '2 hours ago' +%Y%m%d%H)
+            case "${SELECTED:8:2}" in
+              00|06|12|18) HOURS=12 ;;
+              03|09|15|21) HOURS=6 ;;
+              *) echo "Unexpected scheduled target cycle: $SELECTED"; exit 1 ;;
+            esac
           else
-            # Automatic mode: search newest cycle first.
-            for back in $(seq 0 48); do
-              t=$(date -u -d "$back hours ago" +%Y%m%d%H)
-
-              if check_cycle "$t"; then
-                SELECTED="$t"
-                break
-              fi
+            SELECTED="$REQUESTED_CYCLE"
+            if [[ -n "$REQUESTED_HOURS" ]]; then
+              HOURS="$REQUESTED_HOURS"
+            else
+              case "${SELECTED:8:2}" in
+                00|06|12|18) HOURS=12 ;;
+                03|09|15|21) HOURS=6 ;;
+                *) HOURS="${FCST_HOURS:-6}" ;;
+              esac
+            fi
+            if [[ -z "$SELECTED" ]]; then SELECTED=$(pick_cycle) || { echo "No recent complete HRRR cycle"; exit 1; }; fi
+          fi
+          if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 1 || HOURS > 48 )); then echo "Invalid forecast length: $HOURS"; exit 1; fi
+          [[ "$SELECTED" =~ ^[0-9]{10}$ ]] || { echo "Invalid cycle: $SELECTED"; exit 1; }
+          check_cycle() {
+            local cycle="$1" day="${1:0:8}" hour="${1:8:2}"
+            for fhr in $(seq 0 "$HOURS"); do
+              printf -v fh "%02d" "$fhr"
+              local url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${day}/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
+              if ! curl -fsSI --max-time 25 "$url" >/dev/null 2>&1; then echo "Missing HRRR ${cycle} f${fh}"; return 1; fi
             done
-          fi
-
-          if [[ -z "$SELECTED" ]]; then
-            echo "No complete HRRR cycle found in the last 48 hours."
-            exit 1
-          fi
-
-          echo "=================================="
+          }
+          check_cycle "$SELECTED" || { echo "Selected HRRR cycle is incomplete; refusing to substitute another cycle."; exit 1; }
           echo "SELECTED HRRR CYCLE: $SELECTED"
-          echo "FORECAST LENGTH: ${HOURS} hours"
-          echo "=================================="
-
+          echo "FORECAST LENGTH: $HOURS hours"
           echo "cycle=$SELECTED" >> "$GITHUB_OUTPUT"
           echo "hours=$HOURS" >> "$GITHUB_OUTPUT"
           echo "matrix=[$(seq -s, 0 "$HOURS")]" >> "$GITHUB_OUTPUT"

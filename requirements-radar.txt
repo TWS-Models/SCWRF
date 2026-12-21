@@ -1,4 +1,4 @@
-# Radar preprocessing / WRFDA observation generation (historical testing only)
+# Operational NEXRAD Level II preprocessing and WRFDA radial-velocity observations
 radarx>=0.6.0,<0.7
 xradar>=0.10
 xarray>=2024.10
