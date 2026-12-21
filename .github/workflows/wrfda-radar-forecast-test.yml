@@ -120,6 +120,13 @@ jobs:
               test -s wrfout_d01_2026-12-21_17:00:00
               echo "RADAR_ASSIMILATED_WRF_FORECAST_SUCCESS=1"
             '
+          # GitHub artifact uploads reject ':' in filenames. Preserve the
+          # original WRF timestamps in the contents, but use portable names.
+          find radar-forecast -type f -name '*:*' -print0 | while IFS= read -r -d '' file; do
+            safe_name="${file//:/\.}"
+            mv -- "$file" "$safe_name"
+            echo "Renamed artifact file: $file -> $safe_name"
+          done
 
       - name: Upload radar-assimilated forecast and diagnostics
         if: always()
