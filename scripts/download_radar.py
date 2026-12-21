@@ -11,7 +11,6 @@ import datetime as dt
 import json
 import re
 import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,11 +19,11 @@ from pathlib import Path
 
 BUCKET = "https://unidata-nexrad-level2.s3.amazonaws.com/"
 DEFAULT_SITES = ("KSOX", "KNKX", "KVTX", "KYUX")
-NAME_RE = re.compile(r"^(?P<site>[A-Z]{4})(?P<date>\\d{8})_(?P<time>\\d{6})(?:_V\\d+)?(?:\\.gz)?$")
+NAME_RE = re.compile(r"^(?P<site>[A-Z]{4})(?P<date>\d{8})_(?P<time>\d{6})(?:_V\d+)?(?:\.gz)?$")
 
 
 def utc_cycle(value: str) -> dt.datetime:
-    if not re.fullmatch(r"\\d{10}", value):
+    if not re.fullmatch(r"\d{10}", value):
         raise argparse.ArgumentTypeError("cycle must be YYYYMMDDHH in UTC")
     return dt.datetime.strptime(value, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
 
@@ -147,9 +146,9 @@ def main() -> int:
 
     manifest["failures"] = failures
     manifest_path = args.out / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     downloaded = sum(item.get("status") == "downloaded" for item in manifest["sites"])
-    print(f"\\nDownloaded {downloaded}/{len(sites)} radar volumes. Manifest: {manifest_path}")
+    print(f"\nDownloaded {downloaded}/{len(sites)} radar volumes. Manifest: {manifest_path}")
     if downloaded == 0:
         return 2
     if failures:
