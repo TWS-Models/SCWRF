@@ -37,6 +37,21 @@ jobs:
           test -s configure.wrf
           grep -q 'DA_CORE=1' configure.wrf
 
+      - name: Remove obsolete duplicate WRFDA include
+        working-directory: WRFDA
+        run: |
+          set -euo pipefail
+          duplicate="var/da/da_minimisation/da_residual.inc"
+          if [ -f "$duplicate" ]; then
+            if [ -s "$duplicate" ]; then
+              echo "Refusing to remove unexpected non-empty $duplicate"
+              exit 1
+            fi
+            rm "$duplicate"
+            echo "Removed obsolete empty duplicate include: $duplicate"
+          fi
+          test ! -e "$duplicate"
+
       - name: Compile WRFDA utilities and da_wrfvar.exe
         working-directory: WRFDA
         env:
