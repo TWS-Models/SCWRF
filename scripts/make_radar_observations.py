@@ -31,13 +31,13 @@ def parse_cycle(value: str) -> dt.datetime:
 
 def _has_scan_timestamp(name: str) -> bool:
     import re
-    return re.match(r"^[A-Z]{4}\\d{8}_\\d{6}(?:_V\\d+)?(?:\\.gz)?$", name) is not None
+    return re.match(r"^[A-Z]{4}\d{8}_\d{6}(?:_V\d+)?(?:\.gz)?$", name) is not None
 
 
 def scan_time_from_name(name: str) -> dt.datetime:
     """Parse the UTC scan timestamp embedded in a standard NEXRAD Level II name."""
     import re
-    match = re.match(r"^[A-Z]{4}(\\d{8})_(\\d{6})(?:_V\\d+)?(?:\\.gz)?$", name)
+    match = re.match(r"^[A-Z]{4}(\d{8})_(\d{6})(?:_V\d+)?(?:\.gz)?$", name)
     if not match:
         raise ValueError(f"cannot parse NEXRAD scan timestamp from filename: {name}")
     return dt.datetime.strptime("".join(match.groups()), "%Y%m%d%H%M%S").replace(
