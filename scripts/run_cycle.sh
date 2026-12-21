@@ -60,6 +60,7 @@ for fhr in $(seq 0 "$FCST_HOURS"); do
   url=$(hrrr_url "$CYCLE" "$fhr")
   echo "== f$(printf '%02d' "$fhr") $vt  <- $url"
   curl -fsS --retry 5 --retry-delay 10 --retry-all-errors -o GRIBFILE.AAA "$url"
+  add_soil "$CYCLE" "$fhr" GRIBFILE.AAA
 
   /opt/WPS/ungrib.exe > "ungrib_f${fhr}.log" 2>&1 || { tail -n 30 "ungrib_f${fhr}.log"; die "ungrib failed at f${fhr}"; }
   grep -q 'Successful completion of ungrib' "ungrib_f${fhr}.log" || die "ungrib did not finish at f${fhr}"
