@@ -3,7 +3,7 @@ name: wrf-forecast
 on:
   schedule:
     # 2 h after each 00/03/.../21z HRRR cycle, so its files are on S3.
-    # Minute 17 (not :00-:10): GitHub drops scheduled runs in the busiest minutes.
+    # Minute 11 avoids the busiest :00-:10 scheduling window.
     - cron: "11 2-23/3 * * *"
   workflow_dispatch:
     inputs:
@@ -63,7 +63,15 @@ jobs:
             esac
           else
             SELECTED="$REQUESTED_CYCLE"
-            HOURS="${REQUESTED_HOURS:-${FCST_HOURS:-6}}"
+            if [[ -n "$REQUESTED_HOURS" ]]; then
+              HOURS="$REQUESTED_HOURS"
+            else
+              case "${SELECTED:8:2}" in
+                00|06|12|18) HOURS=12 ;;
+                03|09|15|21) HOURS=6 ;;
+                *) HOURS="${FCST_HOURS:-6}" ;;
+              esac
+            fi
             if [[ -z "$SELECTED" ]]; then SELECTED=$(pick_cycle) || { echo "No recent complete HRRR cycle"; exit 1; }; fi
           fi
           if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 1 || HOURS > 48 )); then echo "Invalid forecast length: $HOURS"; exit 1; fi
