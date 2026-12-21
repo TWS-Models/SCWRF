@@ -16,7 +16,6 @@ import datetime as dt
 import json
 import logging
 from pathlib import Path
-import sys
 
 LOG = logging.getLogger("scwrf.radar")
 
@@ -28,6 +27,22 @@ def parse_cycle(value: str) -> dt.datetime:
         return dt.datetime.strptime(value, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
     except ValueError as exc:
         raise argparse.ArgumentTypeError("cycle must be YYYYMMDDHH in UTC") from exc
+
+
+def _has_scan_timestamp(name: str) -> bool:
+    import re
+    return re.match(r"^[A-Z]{4}\\d{8}_\\d{6}(?:_V\\d+)?(?:\\.gz)?$", name) is not None
+
+
+def scan_time_from_name(name: str) -> dt.datetime:
+    """Parse the UTC scan timestamp embedded in a standard NEXRAD Level II name."""
+    import re
+    match = re.match(r"^[A-Z]{4}(\\d{8})_(\\d{6})(?:_V\\d+)?(?:\\.gz)?$", name)
+    if not match:
+        raise ValueError(f"cannot parse NEXRAD scan timestamp from filename: {name}")
+    return dt.datetime.strptime("".join(match.groups()), "%Y%m%d%H%M%S").replace(
+        tzinfo=dt.timezone.utc
+    )
 
 
 def first_time_slice(ds):
@@ -199,7 +214,11 @@ def main() -> int:
 
         # Downloader writes one selected volume per site. If several are supplied,
         # choose the filename whose embedded scan time is closest to the cycle.
-        from scripts_download_radar_time import scan_time_from_name
+        candidates = [p for p in candidates if _has_scan_timestamp(p.name)]
+        if not candidates:
+            LOG.warning("%s: no recognizable NEXRAD Level II filenames found", site)
+            site_reports.append({"site": site, "status": "unrecognized_filename"})
+            continue
         chosen = min(candidates, key=lambda p: abs((scan_time_from_name(p.name) - cycle).total_seconds()))
         offset = abs((scan_time_from_name(chosen.name) - cycle).total_seconds())
         if offset > max_offset:
