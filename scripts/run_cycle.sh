@@ -51,7 +51,11 @@ cp /opt/WPS/metgrid/gribmap.txt metgrid/ 2>/dev/null || true
 ln -s /opt/WPS/ungrib/Variable_Tables/Vtable.raphrrr Vtable   # HRRR native (hybrid) levels
 cp "$GEO_EM" .
 
-for fhr in $(seq 0 "$FCST_HOURS"); do
+# STAGE: all (default), wps (only the hours in HOURS), or model (met_em from met-in/)
+STAGE=${STAGE:-all}
+hours=${HOURS:-$(seq 0 "$FCST_HOURS")}
+[[ $STAGE != model ]] || hours=""
+for fhr in $hours; do
   vt=$(wps_time $(( CYC_EPOCH + fhr * 3600 )))
   START_DATE=$vt
   END_DATE=$vt
@@ -70,7 +74,16 @@ for fhr in $(seq 0 "$FCST_HOURS"); do
 
   rm -f GRIBFILE.AAA ./HRRR:*
 done
+if [[ $STAGE == model ]]; then
+  for t in "$REPO"/met-in/*.tar; do tar -xf "$t"; done
+  n=$(ls met_em.d01.*.nc | wc -l)
+  (( n == FCST_HOURS + 1 )) || die "expected $(( FCST_HOURS + 1 )) met_em files, got $n"
+fi
 ls met_em.d01.*.nc > /dev/null || die "no met_em files were produced"
+if [[ $STAGE == wps ]]; then
+  tar -cf "$REPO/met.tar" met_em.d01.*.nc
+  exit 0
+fi
 
 # ---- real.exe + wrf.exe ----------------------------------------------------
 cd "$RUN/wrf"
@@ -112,5 +125,5 @@ echo "== wrf.exe finished in $((SECONDS / 60)) min"
 # ---- plots -----------------------------------------------------------------
 echo "== plotting"
 python3 "$REPO/scripts/plot.py" fcst --wrfout "$RUN"/wrf/wrfout_d01_* --outdir "$OUT/site" --cycle "$CYCLE"
-python3 "$REPO/scripts/tiles.py" "$OUT/site/map" "$RUN"/wrf/wrfout_d01_* || echo "map layers failed"
+[[ -n ${SKIP_TILES:-} ]] || python3 "$REPO/scripts/tiles.py" "$OUT/site/map" "$RUN"/wrf/wrfout_d01_* || echo "map layers failed"
 echo "== done: $OUT/site"
