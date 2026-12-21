@@ -2,8 +2,8 @@ name: wrf-forecast
 
 on:
   schedule:
-    # Every 3 hours at :20 UTC (the top of the hour is crowded and often delayed).
-    - cron: "20 */3 * * *"
+    # 2 h after each 00/03/.../21z HRRR cycle, so its files are on S3.
+    - cron: "10 2-23/3 * * *"
   workflow_dispatch:
     inputs:
       cycle:
@@ -27,7 +27,7 @@ permissions:
 jobs:
   forecast:
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
@@ -43,10 +43,20 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker pull "$IMAGE"
 
+      - name: Choose cycle and length (scheduled runs)
+        if: github.event_name == 'schedule'
+        run: |
+          t=$(( ($(date -u +%s) - 7200) / 10800 * 10800 ))
+          hh=$(date -u -d "@$t" +%H)
+          hours=6
+          (( 10#$hh % 6 == 0 )) && hours=24
+          echo "SCHED_CYCLE=$(date -u -d "@$t" +%Y%m%d%H)" >> "$GITHUB_ENV"
+          echo "SCHED_HOURS=$hours" >> "$GITHUB_ENV"
+
       - name: Run forecast cycle
         env:
-          CYCLE: ${{ inputs.cycle }}
-          FCST_HOURS: ${{ inputs.fcst_hours }}
+          CYCLE: ${{ inputs.cycle || env.SCHED_CYCLE }}
+          FCST_HOURS: ${{ inputs.fcst_hours || env.SCHED_HOURS }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bash scripts/publish_live.sh & publisher=$!
