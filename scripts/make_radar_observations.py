@@ -106,10 +106,10 @@ def prepare_volume(path: Path, max_range_m: float):
     sweep_names = [name for name in volume.children if name.startswith("sweep")]
     if not sweep_names:
         raise ValueError(f"{path.name}: no sweep groups found")
-    if len(nyquist) != len(sweep_names):
+    if len(nyquist) < len(sweep_names):
         raise ValueError(
             f"{path.name}: found {len(sweep_names)} sweeps but "
-            f"{len(nyquist)} Nyquist velocity headers"
+            f"only {len(nyquist)} Nyquist velocity headers"
         )
 
     for name, value in zip(sweep_names, nyquist):
@@ -119,28 +119,6 @@ def prepare_volume(path: Path, max_range_m: float):
     # each Level II radial header, not a hard-coded assumed value.
     volume = volume.radarx.assign(volume.radarx.dealias("VRADH"))
     return volume
-
-
-def combine_superobs(superobs_list):
-    """Join per-radar super-observations while preserving radar metadata indices."""
-    import xarray as xr
-
-    adjusted = []
-    for radar_index, item in enumerate(superobs_list):
-        item = item.copy()
-        item = item.assign_coords(
-            radar_index=("obs", item["radar_index"].values + radar_index)
-        )
-        adjusted.append(item)
-    return xr.concat(
-        adjusted,
-        dim="obs",
-        data_vars="all",
-        coords="minimal",
-        compat="no_conflicts",
-        join="outer",
-        combine_attrs="drop_conflicts",
-    )
 
 
 def validate_output(path: Path, expected_radars: int) -> dict:
