@@ -1,0 +1,89 @@
+name: wrf-forecast
+
+on:
+  schedule:
+    # Every 3 hours at :20 UTC (the top of the hour is crowded and often delayed).
+    - cron: "20 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "HRRR cycle to use, YYYYMMDDHH in UTC (blank = newest available)"
+        required: false
+        default: ""
+      fcst_hours:
+        description: "Forecast length in hours (blank = value from config/domain.env)"
+        required: false
+        default: ""
+
+# Never run two cycles at once; a late run waits for the previous one.
+concurrency:
+  group: wrf-forecast
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Pull WRF image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
+
+      - name: Run forecast cycle
+        env:
+          CYCLE: ${{ inputs.cycle }}
+          FCST_HOURS: ${{ inputs.fcst_hours }}
+        run: |
+          docker run --rm --ulimit stack=-1:-1 \
+            -v "$PWD":/work \
+            -e CYCLE -e FCST_HOURS \
+            "$IMAGE" bash /work/scripts/run_cycle.sh
+
+      - name: Fix ownership of outputs
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" out || true
+
+      - name: Upload outputs (maps + logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: forecast-${{ github.run_number }}
+          path: out
+          retention-days: 3
+          if-no-files-found: ignore
+
+      # Only reached when the run succeeded, so the published page is always the last good forecast.
+      - name: Package site for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: out/site
+
+  deploy:
+    needs: forecast
+    runs-on: ubuntu-latest
+    # Pages must be enabled once (Settings > Pages > Source: GitHub Actions);
+    # until then this job fails but does not fail the workflow.
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
