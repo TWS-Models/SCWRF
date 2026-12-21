@@ -99,7 +99,12 @@ jobs:
               test -s namelist.input
               test -s wrfinput_d01
               test -s wrfbdy_d01
-              chmod +x wrf.exe
+              # /opt/WRF/run/wrf.exe is a relative symlink to ../main/wrf.exe.
+              # Copy the compiled binary so it remains valid in this isolated directory.
+              rm -f wrf.exe
+              test -x /opt/WRF/main/wrf.exe
+              cp -L /opt/WRF/main/wrf.exe ./wrf.exe
+              test -x ./wrf.exe
               echo "Starting WRF from WRFDA wrfvar_output"
               ulimit -s unlimited || true
               mpirun -np "$NP" ./wrf.exe > wrf.log 2>&1 || rc=$?
