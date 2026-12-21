@@ -29,7 +29,7 @@ program wrfda_radar_reader_check
   read(line(15:17),'(I3)',iostat=ios) nr
   if (ios /= 0 .or. nr < 1) error stop 'Invalid radar count in columns 15:17'
 
-  read(10,'(A)',iostat=ios) line
+  read(unit,'(A)',iostat=ios) line
   if (ios /= 0) error stop 'Missing separator after radar count'
 
   total_columns=0
@@ -39,9 +39,9 @@ program wrfda_radar_reader_check
   rf_no_echo=0
 
   do n=1,nr
-    read(10,'(A)',iostat=ios) line
+    read(unit,'(A)',iostat=ios) line
     if (ios /= 0 .or. len_trim(line) /= 0) error stop 'Expected blank line before radar header'
-    read(10,'(A)',iostat=ios) line
+    read(unit,'(A)',iostat=ios) line
     if (ios /= 0) error stop 'Missing radar header'
 
     read(line(1:5),'(A5)',iostat=ios) station_platform
@@ -61,13 +61,13 @@ program wrfda_radar_reader_check
     read(line(75:80),'(I6)',iostat=ios) nlevels
     if (ios /= 0 .or. nlevels < 1) error stop 'Bad station level count'
 
-    read(10,'(A)',iostat=ios) line
+    read(unit,'(A)',iostat=ios) line
     if (ios /= 0) error stop 'Missing radar separator'
-    read(10,'(A)',iostat=ios) line
+    read(unit,'(A)',iostat=ios) line
     if (ios /= 0) error stop 'Missing radar field labels'
 
     do j=1,nobs
-      read(10,'(A12,3X,A19,2X,2(F12.3,2X),F8.1,2X,I6)',iostat=ios) &
+      read(unit,'(A12,3X,A19,2X,2(F12.3,2X),F8.1,2X,I6)',iostat=ios) &
         platform, date_char, obs_lat, obs_lon, obs_elev, levels
       if (ios /= 0) then
         write(*,'(A,2I8)') 'Bad column record (radar,column): ',n,j
@@ -78,7 +78,7 @@ program wrfda_radar_reader_check
       if (levels /= nlevels) error stop 'Column level count differs from radar header'
 
       do k=1,levels
-        read(10,'(3X,F12.1,2(F12.3,I4,F12.3,2X))',iostat=ios) &
+        read(unit,'(3X,F12.1,2(F12.3,I4,F12.3,2X))',iostat=ios) &
           height, rv, rv_qc, rv_error, rf, rf_qc, rf_error
         if (ios /= 0) then
           write(*,'(A,3I8)') 'Bad level record (radar,column,level): ',n,j,k
