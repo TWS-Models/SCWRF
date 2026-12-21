@@ -25,7 +25,75 @@ permissions:
   packages: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      cycle: ${{ steps.p.outputs.cycle }}
+      hours: ${{ steps.p.outputs.hours }}
+      matrix: ${{ steps.p.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose cycle and length (scheduled runs)
+        if: github.event_name == 'schedule'
+        run: |
+          t=$(( ($(date -u +%s) - 7200) / 10800 * 10800 ))
+          hh=$(date -u -d "@$t" +%H)
+          hours=6
+          (( 10#$hh % 6 == 0 )) && hours=24
+          echo "SCHED_CYCLE=$(date -u -d "@$t" +%Y%m%d%H)" >> "$GITHUB_ENV"
+          echo "SCHED_HOURS=$hours" >> "$GITHUB_ENV"
+
+      - id: p
+        env:
+          CYCLE: ${{ inputs.cycle || env.SCHED_CYCLE }}
+          FCST_HOURS: ${{ inputs.fcst_hours || env.SCHED_HOURS }}
+        run: |
+          source scripts/lib.sh
+          source config/domain.env
+          [[ -n $CYCLE ]] || CYCLE=$(pick_cycle) || die "no HRRR cycle available"
+          echo "cycle=$CYCLE" >> "$GITHUB_OUTPUT"
+          echo "hours=$FCST_HOURS" >> "$GITHUB_OUTPUT"
+          echo "matrix=[$(seq -s, 0 "$FCST_HOURS")]" >> "$GITHUB_OUTPUT"
+
+  wps:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        fhr: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+
+      - name: Pull WRF image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
+
+      - name: Prepare one forecast hour
+        env:
+          CYCLE: ${{ needs.plan.outputs.cycle }}
+          FCST_HOURS: ${{ needs.plan.outputs.hours }}
+          HOURS: ${{ matrix.fhr }}
+        run: |
+          docker run --rm --ulimit stack=-1:-1 -v "$PWD":/work \
+            -e CYCLE -e FCST_HOURS -e HOURS -e STAGE=wps \
+            "$IMAGE" bash /work/scripts/run_cycle.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: met-${{ matrix.fhr }}
+          path: met.tar
+          retention-days: 1
+
   forecast:
+    needs: [plan, wps]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -43,27 +111,27 @@ jobs:
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           docker pull "$IMAGE"
 
-      - name: Choose cycle and length (scheduled runs)
-        if: github.event_name == 'schedule'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: met-*
+          path: met-dl
+
+      - name: Collect met files
         run: |
-          t=$(( ($(date -u +%s) - 7200) / 10800 * 10800 ))
-          hh=$(date -u -d "@$t" +%H)
-          hours=6
-          (( 10#$hh % 6 == 0 )) && hours=24
-          echo "SCHED_CYCLE=$(date -u -d "@$t" +%Y%m%d%H)" >> "$GITHUB_ENV"
-          echo "SCHED_HOURS=$hours" >> "$GITHUB_ENV"
+          mkdir met-in
+          for d in met-dl/met-*; do mv "$d/met.tar" "met-in/${d##*/}.tar"; done
 
       - name: Run forecast cycle
         env:
-          CYCLE: ${{ inputs.cycle || env.SCHED_CYCLE }}
-          FCST_HOURS: ${{ inputs.fcst_hours || env.SCHED_HOURS }}
+          CYCLE: ${{ needs.plan.outputs.cycle }}
+          FCST_HOURS: ${{ needs.plan.outputs.hours }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bash scripts/publish_live.sh & publisher=$!
           rc=0
           docker run --rm --ulimit stack=-1:-1 \
             -v "$PWD":/work \
-            -e CYCLE -e FCST_HOURS \
+            -e CYCLE -e FCST_HOURS -e STAGE=model -e SKIP_TILES=1 \
             "$IMAGE" bash /work/scripts/run_cycle.sh || rc=$?
           echo "$rc" > /tmp/wrf_exit
           wait "$publisher" || true
@@ -83,6 +151,14 @@ jobs:
           if-no-files-found: ignore
 
       # Only reached when the run succeeded, so the published page is always the last good forecast.
+      - name: Add map layers (reuses the ones made during the run)
+        continue-on-error: true
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
+            bash -c 'python3 /work/scripts/tiles.py /work/live_out/map /work/run/wrf/wrfout_d01_*'
+          sudo mkdir -p out/site/map
+          sudo cp live_out/map/*.png live_out/map/layers.json live_out/map/index.html out/site/map/
+
       - name: Add live page
         run: sudo cp web/live.html out/site/
 
