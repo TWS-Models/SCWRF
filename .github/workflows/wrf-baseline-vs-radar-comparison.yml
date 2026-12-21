@@ -1,0 +1,147 @@
+name: wrf-baseline-vs-radar-comparison
+
+# Controlled experiment: identical WRF executable, namelist and boundaries;
+# only wrfinput_d01 differs (original HRRR vs WRFDA radar-adjusted analysis).
+on:
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "UTC initialization cycle YYYYMMDDHH"
+        required: true
+        default: "2026122116"
+        type: string
+      initialization_run_id:
+        description: "Run ID containing wrfda-init-CYCLE"
+        required: true
+        default: "50855789349"
+        type: string
+      assimilation_run_id:
+        description: "Run ID containing wrfda-assimilation-test-CYCLE"
+        required: true
+        default: "50881959527"
+        type: string
+      np:
+        description: "MPI ranks per WRF forecast"
+        required: true
+        default: "4"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+  packages: read
+
+jobs:
+  compare-forecasts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out SCWRF
+        uses: actions/checkout@v4
+
+      - name: Download original HRRR initialization
+        uses: actions/download-artifact@v4
+        with:
+          name: wrfda-init-${{ inputs.cycle }}
+          path: init-artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.initialization_run_id }}
+
+      - name: Download radar-assimilated WRFDA analysis
+        uses: actions/download-artifact@v4
+        with:
+          name: wrfda-assimilation-test-${{ inputs.cycle }}
+          path: da-artifact
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.assimilation_run_id }}
+
+      - name: Validate that both inputs belong to the same cycle
+        run: |
+          set -euo pipefail
+          test -s init-artifact/wrfinput_d01
+          test -s init-artifact/wrfbdy_d01
+          test -s init-artifact/namelist.input
+          test -s init-artifact/metadata.txt
+          test -s da-artifact/wrfvar_output
+          grep -Fx "cycle=${{ inputs.cycle }}" init-artifact/metadata.txt
+          (cd init-artifact && sha256sum -c SHA256SUMS)
+          echo "Both experiments will use the same boundary file and namelist."
+
+      - name: Pull the SCWRF WRF model image
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Run baseline and radar-assimilated forecasts
+        env:
+          NP: ${{ inputs.np }}
+        run: |
+          set -euo pipefail
+          mkdir -p baseline radar
+          # Baseline: original HRRR analysis.
+          cp init-artifact/wrfinput_d01 baseline/wrfinput_d01
+          # Radar: WRFDA analysis produced from the same HRRR background.
+          cp da-artifact/wrfvar_output radar/wrfinput_d01
+          for case in baseline radar; do
+            cp init-artifact/wrfbdy_d01 "$case/wrfbdy_d01"
+            cp init-artifact/namelist.input "$case/model-namelist.input"
+            docker run --rm --ulimit stack=-1:-1 \
+              -v "$PWD/$case":/work \
+              -e NP \
+              "$IMAGE" bash -lc '
+                set -euo pipefail
+                cd /work
+                cp -a /opt/WRF/run/. .
+                cp model-namelist.input namelist.input
+                rm -f wrf.exe
+                test -x /opt/WRF/main/wrf.exe
+                cp -L /opt/WRF/main/wrf.exe ./wrf.exe
+                test -s wrfinput_d01
+                test -s wrfbdy_d01
+                ulimit -s unlimited || true
+                echo "Starting $CASE_LABEL WRF forecast" 
+                mpirun -np "$NP" ./wrf.exe > wrf.log 2>&1 || rc=$?
+                rc=${rc:-0}
+                echo "WRF_EXIT_CODE=$rc" | tee -a wrf.log
+                if [ "$rc" -ne 0 ] || ! grep -q "SUCCESS COMPLETE WRF" rsl.error.0000; then
+                  tail -n 100 wrf.log || true
+                  tail -n 100 rsl.error.0000 || true
+                  exit 1
+                fi
+                test "$(find . -maxdepth 1 -type f -name "wrfout_d01_*" | wc -l)" -ge 2
+                echo "WRF_FORECAST_SUCCESS=1"
+              '
+          done
+
+      - name: Restore runner ownership and compare NetCDF forecasts
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" baseline radar
+          python -m pip install --disable-pip-version-check netCDF4
+          python scripts/compare_wrf_forecasts.py \
+            --baseline baseline \
+            --radar radar \
+            --output comparison
+
+      - name: Upload both forecasts and comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wrf-baseline-vs-radar-${{ inputs.cycle }}
+          path: |
+            baseline/wrfout_d01_*
+            baseline/wrf.log
+            baseline/rsl.out.*
+            baseline/rsl.error.*
+            radar/wrfout_d01_*
+            radar/wrf.log
+            radar/rsl.out.*
+            radar/rsl.error.*
+            comparison/
+          if-no-files-found: warn
+          retention-days: 14
