@@ -1,0 +1,56 @@
+name: nexrad-radar-qc
+
+# Historical/manual validation only. Does not touch the operational WRF forecast.
+on:
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "UTC cycle YYYYMMDDHH"
+        required: true
+        type: string
+      window_minutes:
+        description: "Scan window on either side of cycle"
+        required: false
+        default: "20"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  radar-qc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Python syntax
+        run: |
+          python3 -m py_compile scripts/download_radar.py scripts/qc_radar.py
+
+      - name: Install Py-ART
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install arm_pyart
+
+      - name: Download Level II scans
+        run: |
+          python3 scripts/download_radar.py \
+            --cycle "${{ inputs.cycle }}" \
+            --window-minutes "${{ inputs.window_minutes }}" \
+            --sites KSOX KNKX KVTX KYUX \
+            --out radar-input
+
+      - name: Run radar quality control
+        run: |
+          python3 scripts/qc_radar.py --input radar-input --output radar-qc
+
+      - name: Upload raw and QC radar data
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexrad-qc-${{ inputs.cycle }}
+          path: |
+            radar-input/
+            radar-qc/
+          retention-days: 7
+          if-no-files-found: error
