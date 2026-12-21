@@ -122,6 +122,14 @@ mpirun -np "$NP" ./wrf.exe > wrf.log 2>&1 || true
 grep -q 'SUCCESS COMPLETE WRF' rsl.error.0000 || { tail -n 30 rsl.error.0000 || true; die "wrf.exe failed"; }
 echo "== wrf.exe finished in $((SECONDS / 60)) min"
 
+# ---- keep the raw NetCDF output --------------------------------------------
+# Colons are not allowed in uploaded artifact file names, so 00:00:00 becomes 00-00-00.
+echo "== copying wrfout files to $OUT/wrfout"
+mkdir -p "$OUT/wrfout"
+for f in "$RUN"/wrf/wrfout_d01_*; do
+  cp "$f" "$OUT/wrfout/$(basename "${f//:/-}")"
+done
+
 # ---- plots -----------------------------------------------------------------
 echo "== plotting"
 python3 "$REPO/scripts/plot.py" fcst --wrfout "$RUN"/wrf/wrfout_d01_* --outdir "$OUT/site" --cycle "$CYCLE"
