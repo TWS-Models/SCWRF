@@ -1,4 +1,4 @@
-
+# WRF + WPS for the forecast workflow: gfortran + OpenMPI (dmpar), Ubuntu 22.04.
 FROM ubuntu:22.04
 
 ARG WRF_VERSION=4.7.1
@@ -11,22 +11,26 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential gfortran csh tcsh m4 perl file curl git ca-certificates tzdata \
       libnetcdf-dev libnetcdff-dev netcdf-bin \
       libopenmpi-dev openmpi-bin \
-      libjasper-dev libpng-dev zlib1g-dev \
       python3 python3-numpy python3-matplotlib python3-netcdf4 \
  && rm -rf /var/lib/apt/lists/*
 
+# Ubuntu keeps netCDF in multiarch dirs; WRF/WPS expect $NETCDF/{include,lib}.
 RUN mkdir -p /opt/netcdf \
  && ln -s /usr/include /opt/netcdf/include \
  && ln -s /usr/lib/x86_64-linux-gnu /opt/netcdf/lib
 
+# NETCDF_classic=1 avoids linking against Debian's renamed libhdf5_serial.
 ENV NETCDF=/opt/netcdf \
     NETCDF_classic=1 \
     WRFIO_NCD_LARGE_FILE_SUPPORT=1 \
     WRF_EM_CORE=1 \
-    WRF_NMM_CORE=0 \
-    JASPERLIB=/usr/lib/x86_64-linux-gnu \
-    JASPERINC=/usr/include
+    WRF_NMM_CORE=0
 
+# One RUN for WRF + WPS so the object files can be deleted in the same layer.
+#   WRF configure: 34 = gfortran/gcc dmpar, then 1 = basic nesting
+#   WPS configure: 1  = gfortran serial (with GRIB2); --build-grib2-libs compiles the
+#                       zlib/libpng/JasPer sources bundled in WPS/external (Ubuntu 22.04
+#                       has no libjasper-dev package)
 RUN set -eux; \
     mkdir /opt/WRF; \
     curl -fsSL "https://github.com/wrf-model/WRF/releases/download/v${WRF_VERSION}/v${WRF_VERSION}.tar.gz" \
@@ -39,12 +43,14 @@ RUN set -eux; \
     test -x main/wrf.exe -a -x main/real.exe || { tail -n 80 compile.log; exit 1; }; \
     git clone --depth 1 --branch "v${WPS_VERSION}" https://github.com/wrf-model/WPS.git /opt/WPS; \
     cd /opt/WPS; \
-    printf '1\n' | ./configure > configure.log 2>&1 || { cat configure.log; exit 1; }; \
+    printf '1\n' | ./configure --build-grib2-libs > configure.log 2>&1 || { cat configure.log; exit 1; }; \
+    grep -q 'INTERNAL_GRIB2_PATH' configure.wps; \
     ./compile > compile.log 2>&1 || true; \
     test -x geogrid.exe -a -x ungrib.exe -a -x metgrid.exe || { tail -n 80 compile.log; exit 1; }; \
     find /opt/WRF /opt/WPS \( -name '*.o' -o -name '*.a' -o -name '*.mod' \) -delete; \
     rm -rf /opt/WRF/test /opt/WRF/doc /opt/WPS/.git
 
+# mpirun as root inside a container; no ptrace for CMA; allow np > detected slots.
 ENV OMPI_ALLOW_RUN_AS_ROOT=1 \
     OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 \
     OMPI_MCA_btl_vader_single_copy_mechanism=none \
