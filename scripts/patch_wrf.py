@@ -16,6 +16,14 @@ def patch(rel, old, new):
         raise SystemExit(f"{rel}: expected one patch anchor, found {n}: {old[:100]!r}")
     p.write_text(s.replace(old, new, 1))
 
+def patch_all(rel, old, new, expected):
+    p = root / rel
+    s = p.read_text()
+    n = s.count(old)
+    if n != expected:
+        raise SystemExit(f"{rel}: expected {expected} repeated anchors, found {n}: {old[:100]!r}")
+    p.write_text(s.replace(old, new))
+
 # Registry-backed 2-D history fields. rh02 places them on the same history
 # stream as the existing hourly NWP maxima.
 patch("Registry/Registry.EM_COMMON",
@@ -40,6 +48,9 @@ patch("dyn_em/module_diffusion_em.F",
 patch("dyn_em/module_diffusion_em.F",
 '''     :: uh, up_heli_max''',
 '''     :: uh, up_heli_max, up_heli_0_3km_max''')
+patch("dyn_em/module_diffusion_em.F",
+'''    REAL, DIMENSION( its-3:ite+2, jts-3:jte+2 )  :: mm''',
+'''    REAL, DIMENSION( its-3:ite+2, jts-3:jte+2 )  :: mm, uh03''')
 patch("dyn_em/module_diffusion_em.F",
 '''     :: zl, zu, uh_smth''',
 '''     :: zl, zu, zlo, zhi, uh_smth, uh03_smth''')
@@ -169,11 +180,11 @@ patch("phys/module_diagnostics_driver.F",
       ENDIF
       grid%ltg_rate_max_1h = MAX(grid%ltg_rate_max_1h, &
                                   grid%ic_flashrate + grid%cg_flashrate)''')
-patch("phys/module_diagnostics_driver.F",
+patch_all("phys/module_diagnostics_driver.F",
 '''                ,UP_HELI_MAX=grid%up_heli_max                        &
                 ,W_UP_MAX=grid%w_up_max,W_DN_MAX=grid%w_dn_max''',
 '''                ,UP_HELI_MAX=grid%up_heli_max                        &
                 ,UP_HELI_0_3KM_MAX=grid%up_heli_0_3km_max             &
-                ,W_UP_MAX=grid%w_up_max,W_DN_MAX=grid%w_dn_max''')
+                ,W_UP_MAX=grid%w_up_max,W_DN_MAX=grid%w_dn_max''', 6)
 
 print("SCWRF native diagnostics patch applied.")
