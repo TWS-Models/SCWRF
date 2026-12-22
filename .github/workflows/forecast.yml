@@ -248,6 +248,22 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # Kept for verify.yml, which scores them once the observations are in.
+      - name: Save surface fields for verification
+        continue-on-error: true
+        run: |
+          mkdir -p verify-out
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/work "$IMAGE" \
+            bash -c 'python3 /work/scripts/verify.py save /work/verify-out/${{ needs.plan.outputs.cycle }}.npz /work/run/wrf/wrfout_d01_*'
+
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: verify-${{ github.run_number }}
+          path: verify-out
+          retention-days: 7
+          if-no-files-found: ignore
+
       # Only reached when the run succeeded, so the published page is always the last good forecast.
       - name: Add map layers (reuses the ones made during the run)
         continue-on-error: true
