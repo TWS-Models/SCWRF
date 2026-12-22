@@ -1,0 +1,61 @@
+# Runs a 1-hour forecast on real HRRR and radar data whenever the model setup
+# changes in a pull request. Publishes nothing: no live branch, no Pages.
+name: physics-smoke-test
+
+on:
+  pull_request:
+    paths:
+      - "config/**"
+      - "scripts/lib.sh"
+      - "scripts/run_cycle.sh"
+      - "scripts/run_wrfda_radar.sh"
+      - "scripts/tiles.py"
+      - ".github/workflows/physics-smoke-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Pull WRF image
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "$IMAGE"
+
+      - name: Cache Thompson lookup tables
+        uses: actions/cache@v4
+        with:
+          path: cache/thompson
+          key: thompson-wrf471-${{ hashFiles('Dockerfile') }}
+
+      - name: Run 1-hour forecast
+        run: |
+          docker run --rm --ulimit stack=-1:-1 -v "$PWD":/work \
+            -e FCST_HOURS=1 -e NP=4 -e STAGE=all \
+            "$IMAGE" bash /work/scripts/run_cycle.sh
+
+      - name: Fix ownership of outputs
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" out || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-logs
+          path: out/logs
+          retention-days: 3
+          if-no-files-found: ignore

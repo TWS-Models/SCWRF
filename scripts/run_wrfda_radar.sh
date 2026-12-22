@@ -144,11 +144,11 @@ text = f"""&wrfvar1
  mp_physics = 8,
  ra_lw_physics = 4,
  ra_sw_physics = 4,
- sf_sfclay_physics = 1,
- sf_surface_physics = 2,
- bl_pbl_physics = 1,
+ sf_sfclay_physics = 5,
+ sf_surface_physics = 3,
+ bl_pbl_physics = 5,
  cu_physics = 0,
- num_soil_layers = 4,
+ num_soil_layers = 9,
 /
 &scm
 /
