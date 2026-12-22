@@ -47,6 +47,8 @@ if [[ -z $CYCLE ]]; then
   CYCLE=$(pick_cycle) || die "no HRRR cycle with f${FCST_HOURS} on S3 in the last 5 hours"
 fi
 [[ $CYCLE =~ ^[0-9]{10}$ ]] || die "bad CYCLE '$CYCLE' (want YYYYMMDDHH)"
+# Child stages (notably WRFDA radar assimilation) require the selected cycle.
+export CYCLE
 echo "== HRRR cycle $CYCLE, forecast length ${FCST_HOURS} h"
 
 CYC_EPOCH=$(date -u -d "${CYCLE:0:4}-${CYCLE:4:2}-${CYCLE:6:2} ${CYCLE:8:2}:00:00" +%s)
