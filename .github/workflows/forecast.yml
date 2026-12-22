@@ -208,7 +208,7 @@ jobs:
           path: cache/thompson
           key: thompson-wrf471-${{ hashFiles('Dockerfile') }}
 
-      - name: Run forecast cycle
+      - name: Run forecast cycle (mandatory NEXRAD velocity + reflectivity WRFDA)
         env:
           CYCLE: ${{ needs.plan.outputs.cycle }}
           FCST_HOURS: ${{ needs.plan.outputs.hours }}
