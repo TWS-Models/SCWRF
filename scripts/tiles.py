@@ -136,11 +136,14 @@ def fields(ds):
     if "SNOWC" in ds.variables:
         add("Snow Cover (%)", g("SNOWC")*100, 0, 100, "cool", 1)
     if "SMOIS" in ds.variables:
-        # Hourly Wildfire Potential. HRRR uses its land model's moisture availability;
-        # Noah has none, so it is approximated here from top-layer soil moisture.
+        # Hourly Wildfire Potential. HRRR uses the land model's moisture availability,
+        # which is not in wrfout, so it is approximated from soil moisture.
         gust = out["Wind Gust estimate (kt)"][0]/1.944
         vpd = np.maximum(es(t2)-es(np.minimum(td2, t2)), 0)/100
-        moist = np.clip((g("SMOIS")[0]-.04)/.31, 0, 1)
+        sm = g("SMOIS")
+        # RUC (9 levels at 0, 1, 4, 10 cm ...): mean of the top 10 cm. Otherwise the top layer.
+        top = .05*sm[0]+.2*sm[1]+.45*sm[2]+.3*sm[3] if len(sm) == 9 else sm[0]
+        moist = np.clip((top-.04)/.31, 0, 1)
         swe = g("SNOW") if "SNOW" in ds.variables else 0*t2
         hwp = .213*gust**1.5*vpd**.73*(1-moist)**5.1*np.exp(-swe/10)
         add("Wildfire Potential (HWP, approx.)", np.where(g("LANDMASK") > .5, hwp, np.nan) if "LANDMASK" in ds.variables else hwp,
