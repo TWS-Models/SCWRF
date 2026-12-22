@@ -46,16 +46,16 @@ patch("dyn_em/module_diffusion_em.F",
 '''    SUBROUTINE cal_helicity ( config_flags, u, v, w, uh, up_heli_max, up_heli_0_3km_max,&
                                    ph, phb,''')
 patch("dyn_em/module_diffusion_em.F",
-'''     :: uh, up_heli_max''',
+'''    :: uh, up_heli_max''',
 '''     :: uh, up_heli_max, up_heli_0_3km_max''')
 patch("dyn_em/module_diffusion_em.F",
 '''    REAL, DIMENSION( its-3:ite+2, jts-3:jte+2 )  :: mm''',
 '''    REAL, DIMENSION( its-3:ite+2, jts-3:jte+2 )  :: mm, uh03''')
 patch("dyn_em/module_diffusion_em.F",
-'''     :: zl, zu, uh_smth''',
+'''    :: zl, zu, uh_smth''',
 '''     :: zl, zu, zlo, zhi, uh_smth, uh03_smth''')
 patch("dyn_em/module_diffusion_em.F",
-'''     :: use_column''',
+'''    :: use_column''',
 '''     :: use_column, use_column03''')
 patch("dyn_em/module_diffusion_em.F",
 '''      use_column(i,j) = .true.
