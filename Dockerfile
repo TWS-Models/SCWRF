@@ -11,7 +11,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential gfortran csh tcsh m4 perl file curl git ca-certificates tzdata \
       libnetcdf-dev libnetcdff-dev netcdf-bin \
       libopenmpi-dev openmpi-bin \
-      python3 python3-pip python3-numpy python3-matplotlib python3-netcdf4 \
+      python3 python3-pip python3-numpy python3-matplotlib python3-netcdf4 software-properties-common \
+ && rm -rf /var/lib/apt/lists/*
+
+# RadarX 0.6 wheels are published for CPython 3.12; Ubuntu 22.04 ships 3.10.
+# Keep radar processing in its own venv so it cannot disturb WRF's system Python stack.
+RUN add-apt-repository -y ppa:deadsnakes/ppa \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends python3.12 python3.12-venv \
+ && python3.12 -m venv /opt/radar-venv \
  && rm -rf /var/lib/apt/lists/*
 
 # Ubuntu keeps netCDF in multiarch dirs; WRF/WPS expect $NETCDF/{include,lib}.
@@ -64,7 +72,9 @@ RUN set -eux; \
     ./compile -j "${BUILD_JOBS}" all_wrfvar > compile-wrfda.log 2>&1 || { tail -n 100 compile-wrfda.log; exit 1; }; \
     test -x var/build/da_wrfvar.exe; \
     test -s /opt/WRF/var/run/be.dat.cv3; \
-    python3 -m pip install --no-cache-dir -r /tmp/requirements-radar.txt; \
+    /opt/radar-venv/bin/python -m pip install --upgrade pip; \
+    /opt/radar-venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements-radar.txt; \
+    /opt/radar-venv/bin/python -c 'import radarx, xradar, xarray, netCDF4; print("Radar stack OK", xarray.__version__)'; \
     find /opt/WRFDA \( -name '*.o' -o -name '*.a' -o -name '*.mod' \) -delete; \
     rm -rf /opt/WRFDA/test /opt/WRFDA/doc /opt/WRFDA/.git
 
