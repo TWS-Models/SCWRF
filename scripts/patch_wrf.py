@@ -29,8 +29,8 @@ def patch_all(rel, old, new, expected):
 patch("Registry/Registry.EM_COMMON",
 '''state    real    UP_HELI_MAX      ij     misc        1         -      rh02       "UP_HELI_MAX"    "MAX UPDRAFT HELICITY"    "m2 s-2"''',
 '''state    real    UP_HELI_MAX      ij     misc        1         -      rh02       "UP_HELI_MAX"    "MAX UPDRAFT HELICITY"    "m2 s-2"
-state    real    UP_HELI_0_3KM_MAX ij     misc        1         -      rh02       "UP_HELI_0_3KM_MAX" "MAX 0-3 KM UPDRAFT HELICITY" "m2 s-2"
-state    real    LTG_RATE_MAX_1H   ij     misc        1         -      rh02       "LTG_RATE_MAX_1H" "MAX TOTAL LIGHTNING FLASH RATE" "flashes s-1"''')
+state    real    UP_HELI_0_3KM_MAX ij     misc        1         -      rh        "UP_HELI_0_3KM_MAX" "MAX 0-3 KM UPDRAFT HELICITY" "m2 s-2"
+state    real    LTG_RATE_MAX_1H   ij     misc        1         -      rh        "LTG_RATE_MAX_1H" "MAX TOTAL LIGHTNING FLASH RATE" "flashes s-1"''')
 
 # Thread the new UH maximum through the dynamical-core helicity calculation.
 patch("dyn_em/module_first_rk_step_part2.F",
