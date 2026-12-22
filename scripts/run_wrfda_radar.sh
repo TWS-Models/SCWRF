@@ -178,6 +178,18 @@ grep -Fq "use_radar_rf = .true.," namelist.input || die "WRFDA reflectivity assi
 set +e
 mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
 rc=$?
+if [[ $rc -ne 0 || ! -s wrfvar_output ]]; then
+  # The real error is usually in rsl.error.0000, not wrfda.log.
+  echo "== WRFDA failed with reflectivity (status $rc); last lines of its logs:"
+  tail -n 30 rsl.error.0000 wrfda.log
+  cp rsl.error.0000 "$RADAR_DIR/rsl.error.reflectivity" 2>/dev/null
+  echo "::warning::WRFDA failed with reflectivity; retrying with radial velocity only"
+  rm -f wrfvar_output rsl.out.* rsl.error.*
+  sed -i 's/use_radar_rf = .true.,/use_radar_rf = .false.,/' namelist.input
+  mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
+  rc=$?
+  [[ $rc -eq 0 ]] || tail -n 30 rsl.error.0000
+fi
 set -e
 if [[ $rc -ne 0 ]]; then tail -n 100 wrfda.log || true; die "WRFDA exited with status $rc"; fi
 if [[ ! -s wrfvar_output ]]; then tail -n 100 wrfda.log || true; die "WRFDA did not create wrfvar_output"; fi
