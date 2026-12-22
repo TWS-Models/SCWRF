@@ -94,6 +94,21 @@ def fields(ds):
     add("Echo Top (kft)", np.where(r >= 18, z+hgt, 0).max(0)*.003281, 0, 50, hide=1)
     zl = 10**(np.minimum(r, 56)/10)
     add("Vertically Integrated Liquid (kg/m2)", (3.44e-6*zl**(4/7)*np.gradient(z, axis=0)).sum(0), 0, 60, hide=.5)
+    w = g("W"); w = (w[1:]+w[:-1])/2
+    # Lightning threat (McCaul et al. 2009), flashes/km2/5 min, from the hourly snapshot
+    qg, qsn, qi = (np.maximum(g(n), 0) for n in ("QGRAUP", "QSNOW", "QICE"))
+    flux = np.maximum(at(w*qg*1000, -T, -258.15), 0)  # w*qg (g/kg) at -15 C
+    vii = (p/(RD*T*(1+.61*q))*(qg+qsn+qi)*np.gradient(z, axis=0)).sum(0)
+    add("Lightning Threat (flashes/km2/5min)", .95*.042*flux+.05*.2*vii, 0, 5, hide=.02)
+    # maxima over the past hour, tracked by the model at every time step
+    for key, name, scale, lo, hi, hide in (
+            ("WSPD10MAX", "10m Wind 1h Max (kt)", 1.944, 0, 60, None),
+            ("W_UP_MAX", "Max Updraft 1h (m/s)", 1, 0, 30, 1),
+            ("W_DN_MAX", "Max Downdraft 1h (m/s)", -1, 0, 15, 1),
+            ("REFD_MAX", "Lowest Level Reflectivity 1h Max (dBZ)", 1, 5, 75, 5),
+            ("GRPL_MAX", "Column Graupel 1h Max (kg/m2)", 1, 0, 30, .5)):
+        if key in ds.variables:
+            add(name, g(key)*scale, lo, hi, hide=hide)
     # parcels
     low = p >= ps-1e4; n = np.maximum(low.sum(0), 1)
     k = np.where(p >= ps-3e4, thetae(T, p, q), 0).argmax(0)[None]
@@ -134,7 +149,6 @@ def fields(ds):
     add("Tropopause Height (m)", np.where(kt[0] > 0, np.take_along_axis(z+hgt, kt, 0)[0], np.nan), 6000, 18000)
     add("Tropopause Temperature (C)", np.where(kt[0] > 0, np.take_along_axis(T, kt, 0)[0]-273.15, np.nan), -80, -40)
     # instantaneous 0-3 km updraft helicity
-    w = g("W"); w = (w[1:]+w[:-1])/2
     add("0-3km Updraft Helicity, instant (m2/s2)", (np.maximum(w, 0)*vort*np.gradient(z, axis=0)*(z <= 3000)).sum(0), 0, 150, hide=5)
     acc = {"rain": g("RAINNC")+g("RAINC"), "snow": g("SNOWNC")}
     # Kuchera ratio from the warmest temperature below 500 hPa
