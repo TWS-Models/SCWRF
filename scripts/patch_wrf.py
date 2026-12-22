@@ -57,6 +57,17 @@ patch("dyn_em/module_diffusion_em.F",
 patch("dyn_em/module_diffusion_em.F",
 '''    :: use_column''',
 '''     :: use_column, use_column03''')
+# uh03 is a local array and the smoother reads one point past the computed
+# range at the domain edge, so clear all of it first.
+patch("dyn_em/module_diffusion_em.F",
+'''    DO j = j_start, j_end
+    DO i = i_start, i_end
+      use_column(i,j) = .true.''',
+'''    uh03 = 0.
+    DO j = j_start, j_end
+    DO i = i_start, i_end
+      use_column(i,j) = .true.''')
+
 patch("dyn_em/module_diffusion_em.F",
 '''      use_column(i,j) = .true.
       uh(i,j) = 0.''',
@@ -145,8 +156,7 @@ patch("phys/module_diag_nwp.F",
 '''                     ,wspd10max                                       &
                      ,up_heli_max                                     &''',
 '''                     ,wspd10max                                       &
-                     ,up_heli_max,up_heli_0_3km_max                   &
-                     ,w_up_max,w_dn_max''')
+                     ,up_heli_max,up_heli_0_3km_max                   &''')
 patch("phys/module_diag_nwp.F",
 '''                                                   ,up_heli_max  &
                                              ,w_up_max,w_dn_max''',
