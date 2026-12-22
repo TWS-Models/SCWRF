@@ -71,18 +71,16 @@ jobs:
           }
           echo "== WRF executable locations after compile"
           find main run -maxdepth 2 \( -name 'wrf.exe' -o -name 'real.exe' \) -ls 2>/dev/null || true
+          # WRF's csh compile script exits 0 even when its final make fails.
+          # Verify the real binaries in main/, not the run/ symlinks.
           for exe in wrf.exe real.exe; do
-            found=0
-            while IFS= read -r path; do
-              if [[ -x "$path" ]]; then
-                echo "Found executable: $path"
-                found=1
-              fi
-            done < <(find main run -maxdepth 2 -name "$exe" -print 2>/dev/null || true)
-            if [[ "$found" -ne 1 ]]; then
-              echo "::error::WRF build returned success but $exe was not found as an executable."
-              find main run -maxdepth 2 -type f -o -type l 2>/dev/null | head -n 100 || true
+            if [[ ! -x "main/$exe" || -L "main/$exe" ]]; then
+              echo "::error::Missing compiled binary main/$exe; showing compile.log tail."
+              tail -n 180 compile.log || true
+              echo "== Relevant make/compiler errors"
+              grep -Ein -C 3 '(^|[[:space:]])(fatal error|error:|undefined reference|Error [0-9]|make: \*\*\*)' compile.log | tail -n 160 || true
               exit 1
             fi
+            echo "Found real executable: main/$exe"
           done
           echo "Patched WRF 4.7.1 compiled successfully."
