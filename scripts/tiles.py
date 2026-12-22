@@ -4,6 +4,7 @@ import json, os, re, shutil, sys, time, warnings
 import numpy as np, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt, matplotlib.tri as mtri
+from matplotlib.colors import ListedColormap
 from netCDF4 import Dataset
 warnings.filterwarnings("ignore")
 G, RD, CP, LV, EPS = 9.81, 287.05, 1005.0, 2.5e6, 0.622
@@ -109,6 +110,36 @@ def fields(ds):
             ("GRPL_MAX", "Column Graupel 1h Max (kg/m2)", 1, 0, 30, .5)):
         if key in ds.variables:
             add(name, g(key)*scale, lo, hi, hide=hide)
+    # visibility: hydrometeor extinction (1/km, Stoelinga-Warner as updated for RUC/HRRR)
+    # and a humidity-based haze limit, lowest model level
+    rho = p[0]/(RD*T[0]*(1+.61*q[0]))
+    conc = lambda n: np.maximum(g(n)[0], 0)*rho*1000 if n in ds.variables else 0*rho  # g/m3
+    beta = (144.7*conc("QCLOUD")**.88 + 2.24*conc("QRAIN")**.75 + 327.8*conc("QICE")
+            + 10.36*conc("QSNOW")**.7776 + 4.0*conc("QGRAUP")**.75 + 1e-10)
+    haze = 60*np.exp(-2.5*(np.clip(rh[0], 15, 100)-15)/80)
+    add("Visibility (mi)", np.minimum(np.minimum(-np.log(.02)/beta, haze)*.6214, 10), 0, 10, "turbo_r")
+    # freezing level: first crossing of 0 C going up, above sea level
+    cold = T <= 273.15
+    k = cold.argmax(0)[None]
+    k0 = np.maximum(k-1, 0)
+    pick_k = lambda a, i: np.take_along_axis(a, i, 0)[0]
+    frac = np.clip((pick_k(T, k0)-273.15)/np.maximum(pick_k(T, k0)-pick_k(T, k), 1e-6), 0, 1)
+    fz = pick_k(z, k0)+frac*(pick_k(z, k)-pick_k(z, k0))
+    add("Freezing Level Height (kft MSL)", np.where(cold.any(0), np.where(k[0] > 0, fz, 0)+hgt, np.nan)*.003281, 0, 18)
+    if "SNOWH" in ds.variables:
+        add("Snow Depth (in)", g("SNOWH")*39.37, 0, 48, "cool", .1)
+    if "SNOWC" in ds.variables:
+        add("Snow Cover (%)", g("SNOWC")*100, 0, 100, "cool", 1)
+    if "SMOIS" in ds.variables:
+        # Hourly Wildfire Potential. HRRR uses its land model's moisture availability;
+        # Noah has none, so it is approximated here from top-layer soil moisture.
+        gust = out["Wind Gust estimate (kt)"][0]/1.944
+        vpd = np.maximum(es(t2)-es(np.minimum(td2, t2)), 0)/100
+        moist = np.clip((g("SMOIS")[0]-.04)/.31, 0, 1)
+        swe = g("SNOW") if "SNOW" in ds.variables else 0*t2
+        hwp = .213*gust**1.5*vpd**.73*(1-moist)**5.1*np.exp(-swe/10)
+        add("Wildfire Potential (HWP, approx.)", np.where(g("LANDMASK") > .5, hwp, np.nan) if "LANDMASK" in ds.variables else hwp,
+            0, 200, "YlOrRd", 1)
     # parcels
     low = p >= ps-1e4; n = np.maximum(low.sum(0), 1)
     k = np.where(p >= ps-3e4, thetae(T, p, q), 0).argmax(0)[None]
@@ -151,6 +182,9 @@ def fields(ds):
     # instantaneous 0-3 km updraft helicity
     add("0-3km Updraft Helicity, instant (m2/s2)", (np.maximum(w, 0)*vort*np.gradient(z, axis=0)*(z <= 3000)).sum(0), 0, 150, hide=5)
     acc = {"rain": g("RAINNC")+g("RAINC"), "snow": g("SNOWNC")}
+    for key, name in (("graupel", "GRAUPELNC"), ("hail", "HAILNC")):
+        acc[key] = g(name) if name in ds.variables else 0*t2
+    acc["freezing"] = t2 <= 273.15
     # Kuchera ratio from the warmest temperature below 500 hPa
     tmax = np.where(p >= 5e4, T, 0).max(0)
     acc["kratio"] = np.maximum(np.where(tmax > 271.16, 12+2*(271.16-tmax), 12+(271.16-tmax)), 0)
@@ -177,6 +211,10 @@ def main(outdir, files):
     shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../web/map.html"), f"{outdir}/index.html")
     def save(name, val, lo, hi, cmap, hide, h):
         img = mtri.LinearTriInterpolator(tri, np.nan_to_num(val, nan=-9e9).ravel())(gx, gy).filled(-9e9)
+        if isinstance(cmap, ListedColormap):  # categories: never blend between codes
+            score = np.stack([mtri.LinearTriInterpolator(tri, (val == c).astype(float).ravel())(gx, gy).filled(0)
+                              for c in range(cmap.N+1)])
+            img = np.where(img > -1e8, score.argmax(0), -9e9)
         rgba = plt.get_cmap(cmap)(np.clip((img-lo)/(hi-lo), 0, 1))
         rgba[..., 3] = (img > -1e8) & (True if hide is None else img >= hide)
         L = layers.setdefault(name, {"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"), "lo": lo, "hi": hi, "hours": []})
@@ -196,6 +234,20 @@ def main(outdir, files):
                 j = h-n if n else 0; tag = f"{n}h" if n else "Total"
                 save(f"{tag} Precipitation (in)", (acc["rain"]-hist[j]["rain"])/25.4, 0, 3, "YlGnBu", .01, h)
                 save(f"{tag} Snowfall 10:1 (in)", (acc["snow"]-hist[j]["snow"])*10/25.4, 0, 24, "cool", .1, h)
+        if h:
+            step = lambda t, k: np.maximum(hist[t][k]-hist[t-1][k], 0)
+            frozen = lambda t: step(t, "snow")+step(t, "graupel")+step(t, "hail")
+            liquid = lambda t: np.maximum(step(t, "rain")-frozen(t), 0)
+            tot = step(h, "rain")
+            ff = np.clip(frozen(h)/np.maximum(tot, 1e-6), 0, 1)
+            wet = tot >= .254  # at least 0.01 in during the hour
+            kind = np.where(ff < .5, np.where(acc["freezing"], 2, 1),
+                            np.where(step(h, "snow") >= step(h, "graupel")+step(h, "hail"), 4, 3))
+            save("Precipitation Type 1h (green rain, red freezing rain, purple sleet/graupel, blue snow)",
+                 np.where(wet, kind, 0), .5, 4.5, ListedColormap(["#2ca02c", "#d62728", "#9467bd", "#1f77b4"]), .5, h)
+            save("Frozen Precipitation 1h (%)", np.where(wet, 100*ff, np.nan), 0, 100, "cool", 0, h)
+        zr = sum((np.where(hist[t]["freezing"], liquid(t), 0) for t in range(1, h+1)), 0*acc["rain"])
+        save("Total Freezing Rain (in)", zr/25.4, 0, 1, "plasma", .01, h)
         kuch = sum((np.maximum(hist[t]["snow"]-hist[t-1]["snow"], 0)*hist[t]["kratio"] for t in range(1, h+1)), 0*acc["snow"])
         save("Total Snowfall Kuchera (in)", kuch/25.4, 0, 24, "cool", .1, h)
         if "UP_HELI_MAX" in acc:
