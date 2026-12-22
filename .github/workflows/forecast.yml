@@ -54,12 +54,12 @@ jobs:
           source config/domain.env
 
           check_cycle() {
-            local cycle="$1" hours="$2" day="\${1:0:8}" hour="\${1:8:2}"
+            local cycle="$1" hours="$2" day="${1:0:8}" hour="${1:8:2}"
             local nat_url prs_url prs_idx soil_count fhr fh
             for fhr in $(seq 0 "$hours"); do
               printf -v fh "%02d" "$fhr"
-              nat_url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.\${day}/conus/hrrr.t\${hour}z.wrfnatf\${fh}.grib2"
-              prs_url="\${nat_url/wrfnat/wrfprs}"
+              nat_url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${day}/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
+              prs_url="${nat_url/wrfnat/wrfprs}"
               if ! curl -fsSI --max-time 25 --retry 2 --retry-delay 3 "$nat_url" >/dev/null 2>&1; then
                 echo "Missing HRRR native file: cycle=$cycle f$fh"
                 return 1
@@ -77,7 +77,7 @@ jobs:
             return 0
           }
           hours_for_cycle() {
-            case "\${1:8:2}" in
+            case "${1:8:2}" in
               00|06|12|18) echo 12 ;;
               03|09|15|21) echo 6 ;;
               *) return 1 ;;
@@ -85,7 +85,7 @@ jobs:
           }
           valid_cycle() {
             [[ "$1" =~ ^[0-9]{10}$ ]] || return 1
-            case "\${1:8:2}" in 00|03|06|09|12|15|18|21) return 0 ;; *) return 1 ;; esac
+            case "${1:8:2}" in 00|03|06|09|12|15|18|21) return 0 ;; *) return 1 ;; esac
           }
 
           if [[ "$EVENT_NAME" == "schedule" ]]; then
@@ -96,7 +96,7 @@ jobs:
           elif [[ -n "$REQUESTED_CYCLE" ]]; then
             SELECTED="$REQUESTED_CYCLE"
             valid_cycle "$SELECTED" || { echo "Invalid cycle '$SELECTED'; use 00/03/06/09/12/15/18/21Z."; exit 1; }
-            HOURS="\${REQUESTED_HOURS:-$(hours_for_cycle "$SELECTED")}"
+            HOURS="${REQUESTED_HOURS:-$(hours_for_cycle "$SELECTED")}"
             check_cycle "$SELECTED" "$HOURS" || { echo "Requested HRRR cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
           else
             SELECTED=""
