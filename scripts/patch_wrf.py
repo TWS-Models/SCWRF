@@ -144,8 +144,9 @@ patch("dyn_em/module_diffusion_em.F",
 patch("phys/module_diag_nwp.F",
 '''                     ,wspd10max                                       &
                      ,up_heli_max                                     &''',
-'''                      ,up_heli_max,up_heli_0_3km_max                   &
-                      ,w_up_max,w_dn_max''')
+'''                     ,wspd10max                                       &
+                     ,up_heli_max,up_heli_0_3km_max                   &
+                     ,w_up_max,w_dn_max''')
 patch("phys/module_diag_nwp.F",
 '''                                                   ,up_heli_max  &
                                              ,w_up_max,w_dn_max''',
