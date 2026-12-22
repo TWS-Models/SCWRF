@@ -38,7 +38,7 @@ hrrr_url() {
 # Append HRRR soil temp/moisture (from wrfprs): add_soil YYYYMMDDHH FHR GRIBFILE
 add_soil() {
   local url idx ranges r
-  local -a get=(curl -fsS --retry 5 --retry-delay 10 --retry-all-errors)
+  local -a get=(curl -fsS --retry 3 --retry-delay 5 --retry-connrefused)
   url=$(hrrr_url "$1" "$2")
   url=${url/wrfnat/wrfprs}
   idx=$("${get[@]}" "$url.idx") || die "could not fetch $url.idx"
@@ -56,12 +56,15 @@ add_soil() {
 
 # Newest HRRR cycle (UTC, YYYYMMDDHH) whose last needed forecast hour is already on S3.
 pick_cycle() {
-  local now off t c
-  now=$(date -u +%s)
-  for off in 1 2 3 4 5; do
-    t=$(( (now / 3600 - off) * 3600 ))
-    c=$(date -u -d "@$t" +%Y%m%d%H)
-    if curl -fsI --max-time 20 "$(hrrr_url "$c" "$FCST_HOURS")" > /dev/null; then
+  local off c h
+  for off in 1 2 3 4 5 6; do
+    c=$(date -u -d "$((off * 3)) hours ago" +%Y%m%d%H)
+    case "${c:8:2}" in
+      00|06|12|18) h=12 ;;
+      03|09|15|21) h=6 ;;
+      *) continue ;;
+    esac
+    if curl -fsSI --max-time 20 --retry 2 --retry-delay 3 "$(hrrr_url "$c" "$h")" >/dev/null 2>&1; then
       echo "$c"
       return 0
     fi

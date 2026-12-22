@@ -55,47 +55,62 @@ jobs:
 
           check_cycle() {
             local cycle="$1" hours="$2" day="${1:0:8}" hour="${1:8:2}"
+            local nat_url prs_url prs_idx soil_count fhr fh
             for fhr in $(seq 0 "$hours"); do
               printf -v fh "%02d" "$fhr"
-              local url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${day}/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
-              if ! curl -fsSI --max-time 25 "$url" >/dev/null 2>&1; then echo "Missing HRRR ${cycle} f${fh}"; return 1; fi
+              nat_url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${day}/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
+              prs_url="${nat_url/wrfnat/wrfprs}"
+              if ! curl -fsSI --max-time 25 --retry 2 --retry-delay 3 "$nat_url" >/dev/null 2>&1; then
+                echo "Missing HRRR native file: cycle=$cycle f$fh"
+                return 1
+              fi
+              if ! prs_idx=$(curl -fsS --max-time 25 --retry 2 --retry-delay 3 "$prs_url.idx" 2>/dev/null); then
+                echo "Missing HRRR soil index: cycle=$cycle f$fh"
+                return 1
+              fi
+              soil_count=$(awk -F: '$4=="TSOIL" || $4=="SOILW" {n++} END {print n+0}' <<< "$prs_idx")
+              if [[ "$soil_count" -ne 18 ]]; then
+                echo "Incomplete HRRR soil index: cycle=$cycle f$fh has $soil_count of 18 expected records"
+                return 1
+              fi
             done
+            return 0
           }
           hours_for_cycle() {
             case "${1:8:2}" in
               00|06|12|18) echo 12 ;;
               03|09|15|21) echo 6 ;;
-              *) echo "${FCST_HOURS:-6}" ;;
+              *) return 1 ;;
             esac
+          }
+          valid_cycle() {
+            [[ "$1" =~ ^[0-9]{10}$ ]] || return 1
+            case "${1:8:2}" in 00|03|06|09|12|15|18|21) return 0 ;; *) return 1 ;; esac
           }
 
           if [[ "$EVENT_NAME" == "schedule" ]]; then
-            # Cron fires :11, two hours after the intended HRRR analysis.
             SELECTED=$(date -u -d '2 hours ago' +%Y%m%d%H)
+            valid_cycle "$SELECTED" || { echo "Scheduled time did not resolve to a standard 3-hour HRRR cycle: $SELECTED"; exit 1; }
             HOURS=$(hours_for_cycle "$SELECTED")
-            check_cycle "$SELECTED" "$HOURS" || { echo "Selected scheduled HRRR cycle is incomplete; refusing to substitute another cycle."; exit 1; }
+            check_cycle "$SELECTED" "$HOURS" || { echo "Scheduled HRRR cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
           elif [[ -n "$REQUESTED_CYCLE" ]]; then
             SELECTED="$REQUESTED_CYCLE"
+            valid_cycle "$SELECTED" || { echo "Invalid cycle '$SELECTED'; use 00/03/06/09/12/15/18/21Z."; exit 1; }
             HOURS="${REQUESTED_HOURS:-$(hours_for_cycle "$SELECTED")}"
-            check_cycle "$SELECTED" "$HOURS" || { echo "Selected HRRR cycle is incomplete; refusing to substitute another cycle."; exit 1; }
+            check_cycle "$SELECTED" "$HOURS" || { echo "Requested HRRR cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
           else
-            # For a blank manual cycle, select the newest cycle that has its
-            # entire cycle-specific forecast length available (not just f01).
             SELECTED=""
-            for off in 1 2 3 4 5; do
-              candidate=$(date -u -d "$off hours ago" +%Y%m%d%H)
-              if [[ -n "$REQUESTED_HOURS" ]]; then
-                candidate_hours="$REQUESTED_HOURS"
-              else
-                candidate_hours=$(hours_for_cycle "$candidate")
-              fi
+            for off in 1 2 3 4 5 6; do
+              candidate=$(date -u -d "$((off * 3)) hours ago" +%Y%m%d%H)
+              valid_cycle "$candidate" || continue
+              if [[ -n "$REQUESTED_HOURS" ]]; then candidate_hours="$REQUESTED_HOURS"; else candidate_hours=$(hours_for_cycle "$candidate"); fi
               if check_cycle "$candidate" "$candidate_hours"; then
                 SELECTED="$candidate"
                 HOURS="$candidate_hours"
                 break
               fi
             done
-            [[ -n "$SELECTED" ]] || { echo "No recent fully available HRRR cycle"; exit 1; }
+            [[ -n "$SELECTED" ]] || { echo "No recent fully available 3-hourly HRRR cycle (including soil inputs) found."; exit 1; }
           fi
           if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 1 || HOURS > 48 )); then echo "Invalid forecast length: $HOURS"; exit 1; fi
           [[ "$SELECTED" =~ ^[0-9]{10}$ ]] || { echo "Invalid cycle: $SELECTED"; exit 1; }
