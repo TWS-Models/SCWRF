@@ -166,13 +166,17 @@ patch("phys/module_diagnostics_driver.F",
 '''      END IF LIGHTNING''',
 '''      END IF LIGHTNING
 
-      IF ( grid%history_interval .GT. 0 ) THEN
-        IF ( MOD(NINT(grid%xtime*60.),grid%history_interval*60) .EQ. 0 ) THEN
-          grid%ltg_rate_max_1h = 0.
+      IF ( config_flags%lightning_option .NE. 0 ) THEN
+        IF ( grid%history_interval .GT. 0 ) THEN
+          IF ( MOD(NINT(grid%xtime*60.),grid%history_interval*60) .EQ. 0 ) THEN
+            grid%ltg_rate_max_1h = 0.
+          ENDIF
         ENDIF
-      ENDIF
-      grid%ltg_rate_max_1h = MAX(grid%ltg_rate_max_1h, &
-                                  grid%ic_flashrate + grid%cg_flashrate)''')
+        grid%ltg_rate_max_1h = MAX(grid%ltg_rate_max_1h, &
+                                    grid%ic_flashrate + grid%cg_flashrate)
+      ELSE
+        grid%ltg_rate_max_1h = 0.
+      ENDIF''')
 patch_all("phys/module_diagnostics_driver.F",
 '''                ,UP_HELI_MAX=grid%up_heli_max                        &
                 ,W_UP_MAX=grid%w_up_max,W_DN_MAX=grid%w_dn_max''',
