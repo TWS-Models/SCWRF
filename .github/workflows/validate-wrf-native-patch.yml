@@ -44,6 +44,8 @@ jobs:
           echo "NETCDF=/opt/netcdf" >> "$GITHUB_ENV"
           echo "NETCDF_classic=1" >> "$GITHUB_ENV"
           echo "WRFIO_NCD_LARGE_FILE_SUPPORT=1" >> "$GITHUB_ENV"
+          echo "WRF_EM_CORE=1" >> "$GITHUB_ENV"
+          echo "WRF_NMM_CORE=0" >> "$GITHUB_ENV"
           echo "OMPI_ALLOW_RUN_AS_ROOT=1" >> "$GITHUB_ENV"
           echo "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1" >> "$GITHUB_ENV"
 
