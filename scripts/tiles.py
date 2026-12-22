@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """wrfout -> transparent Web-Mercator PNG layers + layers.json.  tiles.py OUTDIR WRFOUT..."""
-import json, os, shutil, sys, warnings
+import json, os, re, shutil, sys, time, warnings
 import numpy as np, matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt, matplotlib.tri as mtri
@@ -163,6 +163,7 @@ def main(outdir, files):
     os.makedirs(outdir, exist_ok=True); files = sorted(files)
     with Dataset(files[0]) as ds:
         lat, lon = ds["XLAT"][0].filled(), ds["XLONG"][0].filled()
+        cycle = getattr(ds, "START_DATE", "")
     merc = lambda a: np.degrees(np.log(np.tan(np.pi/4+np.radians(a)/2)))
     y = merc(lat); ny, nx = lat.shape
     i = np.arange(ny*nx).reshape(ny, nx)
@@ -178,7 +179,7 @@ def main(outdir, files):
         img = mtri.LinearTriInterpolator(tri, np.nan_to_num(val, nan=-9e9).ravel())(gx, gy).filled(-9e9)
         rgba = plt.get_cmap(cmap)(np.clip((img-lo)/(hi-lo), 0, 1))
         rgba[..., 3] = (img > -1e8) & (True if hide is None else img >= hide)
-        L = layers.setdefault(name, {"id": f"l{len(layers)}", "lo": lo, "hi": hi, "hours": []})
+        L = layers.setdefault(name, {"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"), "lo": lo, "hi": hi, "hours": []})
         L["hours"] += [] if h in L["hours"] else [h]; plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
     for h, f in enumerate(files):  # one wrfout file per forecast hour
         done = f"{outdir}/acc_{h}.npz"  # written last, so it marks a finished hour
@@ -205,7 +206,7 @@ def main(outdir, files):
         if "HAIL_MAX2D" in acc:
             save("Max Hail Size Run Max (in)", np.max([x["HAIL_MAX2D"] for x in hist], 0), 0, 3, "turbo", .1, h)
         np.savez(done, **acc)
-        json.dump({"bounds": [[float(lat_) for lat_ in (lat.min(), lon.min())], [float(lat.max()), float(lon.max())]], "layers": layers},
+        json.dump({"bounds": [[float(lat_) for lat_ in (lat.min(), lon.min())], [float(lat.max()), float(lon.max())]], "cycle": cycle, "version": int(time.time()), "layers": layers},
                   open(index, "w"))
     print(len(layers), "layers")
 
