@@ -44,7 +44,7 @@ cp "$WRF_DIR/wrfinput_d01" "$WORK/fg"
 cp "$WRF_DIR/wrfbdy_d01" "$WORK/wrfbdy_d01"
 cp "$RADAR_DIR/output/ob.radar" "$WORK/ob.radar"
 cp "$RADAR_DIR/input/manifest.json" "$WORK/radar-manifest.json"
-cp "$RADAR_DIR/output/ob.radar.report.json" "$WORK/"
+cp "$RADAR_DIR/output/ob.report.json" "$WORK/radar-observation-report.json"
 
 python3 - "$WORK/namelist.input" "$CYCLE" "$DX" "$E_WE" "$E_SN" "$E_VERT" <<'PY'
 import datetime as dt
