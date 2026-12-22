@@ -14,13 +14,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-pip python3-numpy python3-matplotlib python3-netcdf4 software-properties-common \
  && rm -rf /var/lib/apt/lists/*
 
-# RadarX 0.6 wheels are published for CPython 3.12; Ubuntu 22.04 ships 3.10.
-# Keep radar processing in its own venv so it cannot disturb WRF's system Python stack.
-RUN add-apt-repository -y ppa:deadsnakes/ppa \
- && apt-get update \
- && apt-get install -y --no-install-recommends python3.12 python3.12-venv \
- && python3.12 -m venv /opt/radar-venv \
- && rm -rf /var/lib/apt/lists/*
+# RadarX 0.6 wheels target CPython 3.12. Obtain an isolated, portable
+# Python 3.12 with uv instead of adding the Deadsnakes PPA (whose signing-key
+# import is unreliable in container builds). Keep radar dependencies separate
+# from Ubuntu's system Python used by WRF utilities.
+RUN set -eux; \
+    curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=/usr/local/bin sh; \
+    export UV_PYTHON_INSTALL_DIR=/opt/uv-python; \
+    uv python install 3.12; \
+    uv venv --python 3.12 /opt/radar-venv; \
+    uv pip install --python /opt/radar-venv/bin/python --upgrade pip; \
+    uv pip install --python /opt/radar-venv/bin/python --no-cache -r /tmp/requirements-radar.txt; \
+    /opt/radar-venv/bin/python -c 'import radarx, xradar, xarray, netCDF4; print("Radar stack OK", xarray.__version__)'
 
 # Ubuntu keeps netCDF in multiarch dirs; WRF/WPS expect $NETCDF/{include,lib}.
 RUN mkdir -p /opt/netcdf \
