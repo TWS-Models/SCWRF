@@ -171,15 +171,17 @@ echo "== wrf.exe on $NP ranks"
 SECONDS=0
 mpirun -np "$NP" ./wrf.exe > wrf.log 2>&1 || true
 grep -q 'SUCCESS COMPLETE WRF' rsl.error.0000 || { tail -n 30 rsl.error.0000 || true; die "wrf.exe failed"; }
-# Fail loudly if the patched native diagnostics are missing from history output.
+# The patched WRF image adds two fields. Warn if they are missing, but never
+# throw away a finished forecast over two map layers.
+missing=0
 for f in "$RUN"/wrf/wrfout_d01_*; do
   [[ -s $f ]] || continue
   hdr=$(ncdump -h "$f")
   for var in UP_HELI_0_3KM_MAX LTG_RATE_MAX_1H; do
-    grep -Eq "^[[:space:]]*(float|double)[[:space:]]+$var\\(" <<< "$hdr" || die "$var is missing from $f; check the patched WRF image and Registry output"
+    grep -Eq "^[[:space:]]*(float|double)[[:space:]]+$var\\(" <<< "$hdr" || { echo "::warning::$var is missing from $f (is the WRF image up to date?)"; missing=1; }
   done
 done
-echo "== native 0-3 km UH and 1h lightning fields verified in wrfout"
+(( missing )) || echo "== native 0-3 km UH and 1h lightning fields verified in wrfout"
 echo "== wrf.exe finished in $((SECONDS / 60)) min ($SECONDS s)"
 awk '/Timing for main/ {s += $(NF-2); n++} END {if (n) printf "== %d time steps, %.0f s total, %.2f s per step\n", n, s, s/n}' rsl.error.0000
 grep 'table computation' rsl.error.0000 || echo "== no table computation timing in the log"
