@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mandatory radial-velocity radar assimilation. Called after real.exe and before wrf.exe.
+# Mandatory NEXRAD radial-velocity and reflectivity assimilation. Called after real.exe and before wrf.exe.
 set -euo pipefail
 
 : "${CYCLE:?CYCLE must be YYYYMMDDHH}"
@@ -67,7 +67,7 @@ text = f"""&wrfvar1
 &wrfvar4
  use_radarobs = .true.,
  use_radar_rv = .true.,
- use_radar_rf = .false.,
+ use_radar_rf = .true.,
  use_radar_rhv = .false.,
  use_radar_rqv = .false.,
 /
@@ -172,7 +172,9 @@ cd "$WORK"
 test -x ./da_wrfvar.exe
 test -s fg && test -s wrfbdy_d01 && test -s ob.radar && test -s be.dat
 ulimit -s unlimited || true
-echo "== running WRFDA 3DVAR radial-velocity assimilation"
+echo "== running WRFDA 3DVAR radial-velocity + reflectivity assimilation"
+grep -Fq "use_radar_rv = .true.," namelist.input || die "WRFDA radial-velocity assimilation is disabled"
+grep -Fq "use_radar_rf = .true.," namelist.input || die "WRFDA reflectivity assimilation is disabled"
 set +e
 mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
 rc=$?
