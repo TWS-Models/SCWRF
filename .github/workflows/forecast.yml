@@ -2,9 +2,9 @@ name: wrf-forecast
 
 on:
   schedule:
-    # 2 h after each 00/03/.../21z HRRR cycle, so its files are on S3.
-    # Minute 11 avoids the busiest :00-:10 scheduling window.
-    - cron: "11 2-23/3 * * *"
+    # Start at the top of every 3-hour UTC cycle. The planner selects the
+    # newest HRRR cycle whose complete required inputs are already published.
+    - cron: "0 0,3,6,9,12,15,18,21 * * *"
   workflow_dispatch:
     inputs:
       cycle:
@@ -58,7 +58,7 @@ jobs:
             local nat_url prs_url prs_idx soil_count fhr fh
             for fhr in $(seq 0 "$hours"); do
               printf -v fh "%02d" "$fhr"
-              nat_url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${day}/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
+              nat_url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.$day/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
               prs_url="${nat_url/wrfnat/wrfprs}"
               if ! curl -fsSI --max-time 25 --retry 2 --retry-delay 3 "$nat_url" >/dev/null; then
                 echo "Missing HRRR native file: cycle=$cycle f$fh"
