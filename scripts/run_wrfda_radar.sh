@@ -179,6 +179,24 @@ rc=$?
 set -e
 if [[ $rc -ne 0 ]]; then tail -n 100 wrfda.log || true; die "WRFDA exited with status $rc"; fi
 if [[ ! -s wrfvar_output ]]; then tail -n 100 wrfda.log || true; die "WRFDA did not create wrfvar_output"; fi
+# The analysis changed the initial state, so the lateral boundary tendencies
+# from real.exe no longer match it. Recompute them before wrf.exe runs.
+cat > parame.in <<'EOT'
+&control_param
+ da_file            = './wrfvar_output',
+ wrf_bdy_file       = './wrfbdy_d01',
+ wrf_input          = './fg',
+ domain_id          = 1,
+ update_lateral_bdy = .true.,
+ update_low_bdy     = .false.,
+ update_lsm         = .false.,
+ iswater            = 17,
+/
+EOT
+/opt/WRFDA/var/build/da_update_bc.exe > update_bc.log 2>&1 || { tail -n 40 update_bc.log; die "da_update_bc failed"; }
+grep -q 'Update_bc completed successfully' update_bc.log || { tail -n 40 update_bc.log; die "da_update_bc did not finish"; }
+cp update_bc.log "$RADAR_DIR/update_bc.log"
+cp wrfbdy_d01 "$WRF_DIR/wrfbdy_d01"
 cp wrfvar_output "$WRF_DIR/wrfinput_d01"
 cp wrfda.log "$RADAR_DIR/wrfda.log"
 cp rsl.out.* rsl.error.* "$RADAR_DIR/" 2>/dev/null || true

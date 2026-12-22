@@ -19,10 +19,10 @@ while true; do
       stage="Running model"
     fi
     if (( ${#files[@]} > done_frames )); then
-      docker run --rm --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
+      docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/plot.py fcst --cycle "$(date -u -d "${files[0]:11:10} ${files[0]:22:2}:00" +%Y%m%d%H)" \
         --outdir /work/live_out --wrfout "${files[@]/#//work/run/wrf/}" && done_frames=${#files[@]}
-      docker run --rm --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
+      docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/tiles.py /work/live_out/map "${files[@]/#//work/run/wrf/}" || echo "map layers failed"
     fi
   fi

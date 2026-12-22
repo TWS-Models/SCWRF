@@ -157,12 +157,29 @@ if [[ ${SAVE_WRFDA_INPUTS:-0} == 1 || ${SAVE_WRFDA_INPUTS:-false} == true ]]; th
   echo "== WRFDA initialization bundle saved to $INIT_OUT"
 fi
 
+# Thompson microphysics (mp_physics=8) computes these lookup tables at startup
+# unless the files exist. They depend only on the WRF build, so keep them
+# between runs.
+TABLE_DIR=$REPO/cache/thompson
+TABLES=(qr_acr_qg_V4.dat qr_acr_qsV2.dat freezeH2O.dat)
+for t in "${TABLES[@]}"; do
+  [[ ! -s $TABLE_DIR/$t ]] || cp "$TABLE_DIR/$t" .
+done
+
 NP=${NP:-$(nproc)}
 echo "== wrf.exe on $NP ranks"
 SECONDS=0
 mpirun -np "$NP" ./wrf.exe > wrf.log 2>&1 || true
 grep -q 'SUCCESS COMPLETE WRF' rsl.error.0000 || { tail -n 30 rsl.error.0000 || true; die "wrf.exe failed"; }
-echo "== wrf.exe finished in $((SECONDS / 60)) min"
+echo "== wrf.exe finished in $((SECONDS / 60)) min ($SECONDS s)"
+awk '/Timing for main/ {s += $(NF-2); n++} END {if (n) printf "== %d time steps, %.0f s total, %.2f s per step\n", n, s, s/n}' rsl.error.0000
+grep 'table computation' rsl.error.0000 || echo "== no table computation timing in the log"
+
+# Save only after a successful run, so a partial file is never cached.
+mkdir -p "$TABLE_DIR"
+for t in "${TABLES[@]}"; do
+  [[ ! -s $t ]] || cp "$t" "$TABLE_DIR/$t"
+done
 
 # ---- keep the raw NetCDF output --------------------------------------------
 # Colons are not allowed in uploaded artifact file names, so 00:00:00 becomes 00-00-00.

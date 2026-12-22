@@ -60,11 +60,11 @@ jobs:
               printf -v fh "%02d" "$fhr"
               nat_url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.${day}/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
               prs_url="${nat_url/wrfnat/wrfprs}"
-              if ! curl -fsSI --max-time 25 --retry 2 --retry-delay 3 "$nat_url" >/dev/null 2>&1; then
+              if ! curl -fsSI --max-time 25 --retry 2 --retry-delay 3 "$nat_url" >/dev/null; then
                 echo "Missing HRRR native file: cycle=$cycle f$fh"
                 return 1
               fi
-              if ! prs_idx=$(curl -fsS --max-time 25 --retry 2 --retry-delay 3 "$prs_url.idx" 2>/dev/null); then
+              if ! prs_idx=$(curl -fsS --max-time 25 --retry 2 --retry-delay 3 "$prs_url.idx"); then
                 echo "Missing HRRR soil index: cycle=$cycle f$fh"
                 return 1
               fi
@@ -88,21 +88,20 @@ jobs:
             case "${1:8:2}" in 00|03|06|09|12|15|18|21) return 0 ;; *) return 1 ;; esac
           }
 
-          if [[ "$EVENT_NAME" == "schedule" ]]; then
-            SELECTED=$(date -u -d '2 hours ago' +%Y%m%d%H)
-            valid_cycle "$SELECTED" || { echo "Scheduled time did not resolve to a standard 3-hour HRRR cycle: $SELECTED"; exit 1; }
-            HOURS=$(hours_for_cycle "$SELECTED")
-            check_cycle "$SELECTED" "$HOURS" || { echo "Scheduled HRRR cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
-          elif [[ -n "$REQUESTED_CYCLE" ]]; then
+          if [[ -n "$REQUESTED_HOURS" ]]; then
+            [[ "$REQUESTED_HOURS" =~ ^[1-9][0-9]?$ ]] && (( REQUESTED_HOURS <= 48 )) || { echo "Invalid forecast length '$REQUESTED_HOURS'; use 1-48."; exit 1; }
+          fi
+
+          if [[ -n "$REQUESTED_CYCLE" ]]; then
             SELECTED="$REQUESTED_CYCLE"
             valid_cycle "$SELECTED" || { echo "Invalid cycle '$SELECTED'; use 00/03/06/09/12/15/18/21Z."; exit 1; }
             HOURS="${REQUESTED_HOURS:-$(hours_for_cycle "$SELECTED")}"
             check_cycle "$SELECTED" "$HOURS" || { echo "Requested HRRR cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
           else
+            # Scheduled and blank manual runs: newest complete cycle. GitHub can
+            # start scheduled jobs late, so never derive the cycle from "now - 2h".
             SELECTED=""
-            # Floor UTC to the latest operational 3-hour boundary. Subtracting
-            # 3-hour durations from the current minute (e.g. 02:16 -> 23:16)
-            # never produces a valid HRRR cycle timestamp.
+            # Floor UTC to the latest operational 3-hour boundary.
             now_hour=$(date -u +%H)
             base_hour=$((10#$now_hour / 3 * 3))
             base_day=$(date -u +%Y%m%d)
@@ -112,6 +111,8 @@ jobs:
               candidate=$(date -u -d "@$((base_epoch - off * 10800))" +%Y%m%d%H)
               valid_cycle "$candidate" || continue
               if [[ -n "$REQUESTED_HOURS" ]]; then candidate_hours="$REQUESTED_HOURS"; else candidate_hours=$(hours_for_cycle "$candidate"); fi
+              # HRRR runs past f18 only from 00/06/12/18Z.
+              if (( candidate_hours > 18 && 10#${candidate:8:2} % 6 != 0 )); then continue; fi
               if check_cycle "$candidate" "$candidate_hours"; then
                 SELECTED="$candidate"
                 HOURS="$candidate_hours"
@@ -139,8 +140,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Deleting these takes 1-2 minutes, so only do it when space is short.
       - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+        run: |
+          if (( $(df --output=avail -BG / | tail -n1 | tr -dc 0-9) < 25 )); then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          fi
+          df -h /
 
       - name: Pull WRF image
         run: |
@@ -174,7 +180,9 @@ jobs:
 
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          if (( $(df --output=avail -BG / | tail -n1 | tr -dc 0-9) < 25 )); then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          fi
           df -h /
 
       - name: Pull WRF image
@@ -193,6 +201,12 @@ jobs:
         run: |
           mkdir met-in
           for d in met-dl/met-*; do mv "$d/met.tar" "met-in/${d##*/}.tar"; done
+
+      - name: Cache Thompson lookup tables
+        uses: actions/cache@v4
+        with:
+          path: cache/thompson
+          key: thompson-wrf471-${{ hashFiles('Dockerfile') }}
 
       - name: Run forecast cycle
         env:
