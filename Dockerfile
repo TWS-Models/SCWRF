@@ -37,6 +37,8 @@ ENV NETCDF=/opt/netcdf \
     WRF_EM_CORE=1 \
     WRF_NMM_CORE=0
 
+COPY scripts/patch_wrf.py /tmp/patch_wrf.py
+
 # One RUN for WRF + WPS so the object files can be deleted in the same layer.
 #   WRF configure: 34 = gfortran/gcc dmpar, then 1 = basic nesting
 #   WPS configure: 1  = gfortran serial (with GRIB2); --build-grib2-libs compiles the
@@ -62,7 +64,6 @@ RUN set -eux; \
     find /opt/WRF /opt/WPS \( -name '*.o' -o -name '*.a' -o -name '*.mod' \) -delete; \
     rm -rf /opt/WRF/test /opt/WRF/doc /opt/WPS/.git
 
-COPY scripts/patch_wrf.py /tmp/patch_wrf.py
 COPY requirements-radar.txt /tmp/requirements-radar.txt
 
 # Build the matching WRFDA 4.7.1 radial-velocity assimilation executable.
