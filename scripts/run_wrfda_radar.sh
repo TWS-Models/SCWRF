@@ -8,13 +8,16 @@ REPO=${REPO:-/work}
 WRF_DIR=${WRF_DIR:-$REPO/run/wrf}
 RADAR_DIR=${RADAR_DIR:-$REPO/run/radar}
 source "$REPO/config/domain.env"
+RADAR_PYTHON=/opt/radar-venv/bin/python
+[[ -x "$RADAR_PYTHON" ]] || die "Radar Python environment is missing; rebuild the WRF image."
+"$RADAR_PYTHON" -c "import radarx, xradar, xarray, netCDF4" || die "Radar Python dependencies are incomplete; rebuild the WRF image."
 
 mkdir -p "$RADAR_DIR/input" "$RADAR_DIR/output" "$RADAR_DIR/work"
 cd "$RADAR_DIR"
 
 echo "== downloading available NEXRAD Level II scans for $CYCLE"
 set +e
-python3 "$REPO/scripts/download_radar.py" --cycle "$CYCLE" --out "$RADAR_DIR/input"
+"$RADAR_PYTHON" "$REPO/scripts/download_radar.py" --cycle "$CYCLE" --out "$RADAR_DIR/input"
 download_rc=$?
 set -e
 if [[ $download_rc -ne 0 ]]; then
@@ -23,7 +26,7 @@ if [[ $download_rc -ne 0 ]]; then
 fi
 
 echo "== converting available radar volumes to WRFDA ob.radar"
-python3 "$REPO/scripts/make_radar_observations.py" \
+"$RADAR_PYTHON" "$REPO/scripts/make_radar_observations.py" \
   --cycle "$CYCLE" \
   --input-dir "$RADAR_DIR/input" \
   --wrfinput "$WRF_DIR/wrfinput_d01" \
