@@ -23,9 +23,7 @@ RUN set -eux; \
     export UV_PYTHON_INSTALL_DIR=/opt/uv-python; \
     uv python install 3.12; \
     uv venv --python 3.12 /opt/radar-venv; \
-    uv pip install --python /opt/radar-venv/bin/python --upgrade pip; \
-    uv pip install --python /opt/radar-venv/bin/python --no-cache -r /tmp/requirements-radar.txt; \
-    /opt/radar-venv/bin/python -c 'import radarx, xradar, xarray, netCDF4; print("Radar stack OK", xarray.__version__)'
+    uv pip install --python /opt/radar-venv/bin/python pip
 
 # Ubuntu keeps netCDF in multiarch dirs; WRF/WPS expect $NETCDF/{include,lib}.
 RUN mkdir -p /opt/netcdf \
