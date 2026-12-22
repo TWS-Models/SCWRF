@@ -47,6 +47,7 @@ RUN set -eux; \
     curl -fsSL "https://github.com/wrf-model/WRF/releases/download/v${WRF_VERSION}/v${WRF_VERSION}.tar.gz" \
       | tar -xz --strip-components=1 -C /opt/WRF; \
     cd /opt/WRF; \
+    python3 /tmp/patch_wrf.py /opt/WRF; \
     printf '34\n1\n' | ./configure > configure.log 2>&1 || { cat configure.log; exit 1; }; \
     grep -Eq '^DMPARALLEL[[:space:]]*=[[:space:]]*1' configure.wrf; \
     grep -Eq '^SFC[[:space:]]*=[[:space:]]*gfortran' configure.wrf; \
@@ -61,6 +62,7 @@ RUN set -eux; \
     find /opt/WRF /opt/WPS \( -name '*.o' -o -name '*.a' -o -name '*.mod' \) -delete; \
     rm -rf /opt/WRF/test /opt/WRF/doc /opt/WPS/.git
 
+COPY scripts/patch_wrf.py /tmp/patch_wrf.py
 COPY requirements-radar.txt /tmp/requirements-radar.txt
 
 # Build the matching WRFDA 4.7.1 radial-velocity assimilation executable.
