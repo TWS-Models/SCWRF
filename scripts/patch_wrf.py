@@ -162,16 +162,8 @@ patch("phys/module_diag_nwp.F",
 # Pass the additional field to both diagnostics routines and maintain the
 # maximum total IC+CG flash rate each model step.
 patch("phys/module_diagnostics_driver.F",
-'''            grid%ic_flashcount, grid%ic_flashrate,          &
-            grid%cg_flashcount, grid%cg_flashrate,          &
-            grid%lpi                                        &
-      )    
-      END IF LIGHTNING''',
-'''            grid%ic_flashcount, grid%ic_flashrate,          &
-            grid%cg_flashcount, grid%cg_flashrate,          &
-            grid%lpi                                        &
-      )
-      END IF LIGHTNING
+'''      END IF LIGHTNING''',
+'''      END IF LIGHTNING
 
       IF ( grid%history_interval .GT. 0 ) THEN
         IF ( MOD(NINT(grid%xtime*60.),grid%history_interval*60) .EQ. 0 ) THEN
