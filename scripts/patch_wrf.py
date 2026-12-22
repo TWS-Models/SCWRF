@@ -166,6 +166,7 @@ patch("phys/module_diagnostics_driver.F",
 '''      END IF LIGHTNING''',
 '''      END IF LIGHTNING
 
+      IF ( grid%itimestep .EQ. 1 ) grid%ltg_rate_max_1h = 0.
       IF ( config_flags%lightning_option .NE. 0 .AND. &
            NINT(grid%xtime*60.) .GE. NINT(config_flags%lightning_start_seconds) ) THEN
         IF ( grid%history_interval .GT. 0 ) THEN
