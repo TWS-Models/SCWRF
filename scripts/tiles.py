@@ -96,6 +96,11 @@ def fields(ds):
     zl = 10**(np.minimum(r, 56)/10)
     add("Vertically Integrated Liquid (kg/m2)", (3.44e-6*zl**(4/7)*np.gradient(z, axis=0)).sum(0), 0, 60, hide=.5)
     w = g("W"); w = (w[1:]+w[:-1])/2
+    # Native model-step maxima, accumulated/reset by the patched WRF source.
+    if "LTG_RATE_MAX_1H" in ds.variables:
+        add("Total Lightning Flash Rate 1h Max (flashes/s)", g("LTG_RATE_MAX_1H"), 0, 1, "turbo", .001)
+    if "UP_HELI_0_3KM_MAX" in ds.variables:
+        add("0-3km Updraft Helicity 1h Max (m2/s2)", g("UP_HELI_0_3KM_MAX"), 0, 200, "turbo", 5)
     # Lightning threat (McCaul et al. 2009), flashes/km2/5 min, from the hourly snapshot
     qg, qsn, qi = (np.maximum(g(n), 0) for n in ("QGRAUP", "QSNOW", "QICE"))
     flux = np.maximum(at(w*qg*1000, -T, -258.15), 0)  # w*qg (g/kg) at -15 C

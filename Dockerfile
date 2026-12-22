@@ -37,6 +37,8 @@ ENV NETCDF=/opt/netcdf \
     WRF_EM_CORE=1 \
     WRF_NMM_CORE=0
 
+COPY scripts/patch_wrf.py /tmp/patch_wrf.py
+
 # One RUN for WRF + WPS so the object files can be deleted in the same layer.
 #   WRF configure: 34 = gfortran/gcc dmpar, then 1 = basic nesting
 #   WPS configure: 1  = gfortran serial (with GRIB2); --build-grib2-libs compiles the
@@ -47,6 +49,7 @@ RUN set -eux; \
     curl -fsSL "https://github.com/wrf-model/WRF/releases/download/v${WRF_VERSION}/v${WRF_VERSION}.tar.gz" \
       | tar -xz --strip-components=1 -C /opt/WRF; \
     cd /opt/WRF; \
+    python3 /tmp/patch_wrf.py /opt/WRF; \
     printf '34\n1\n' | ./configure > configure.log 2>&1 || { cat configure.log; exit 1; }; \
     grep -Eq '^DMPARALLEL[[:space:]]*=[[:space:]]*1' configure.wrf; \
     grep -Eq '^SFC[[:space:]]*=[[:space:]]*gfortran' configure.wrf; \

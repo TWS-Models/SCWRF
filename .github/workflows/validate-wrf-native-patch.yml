@@ -1,0 +1,74 @@
+name: validate-wrf-native-patch
+
+on:
+  push:
+    branches: [wrf-native-lightning-uh03]
+    paths:
+      - "scripts/patch_wrf.py"
+      - "Dockerfile"
+      - "config/namelist.input.template"
+      - "scripts/tiles.py"
+      - ".github/workflows/validate-wrf-native-patch.yml"
+  pull_request:
+    paths:
+      - "scripts/patch_wrf.py"
+      - "Dockerfile"
+      - "config/namelist.input.template"
+      - "scripts/tiles.py"
+      - ".github/workflows/validate-wrf-native-patch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-patched-wrf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install WRF build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gfortran csh tcsh m4 perl file curl \
+            libnetcdf-dev libnetcdff-dev netcdf-bin \
+            libopenmpi-dev openmpi-bin
+
+      - name: Prepare NetCDF environment
+        run: |
+          sudo mkdir -p /opt/netcdf
+          sudo ln -s /usr/include /opt/netcdf/include
+          sudo ln -s /usr/lib/x86_64-linux-gnu /opt/netcdf/lib
+          echo "NETCDF=/opt/netcdf" >> "$GITHUB_ENV"
+          echo "NETCDF_classic=1" >> "$GITHUB_ENV"
+          echo "WRFIO_NCD_LARGE_FILE_SUPPORT=1" >> "$GITHUB_ENV"
+          echo "OMPI_ALLOW_RUN_AS_ROOT=1" >> "$GITHUB_ENV"
+          echo "OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1" >> "$GITHUB_ENV"
+
+      - name: Download WRF 4.7.1 source
+        run: |
+          mkdir -p /tmp/WRF
+          curl -fsSL --retry 3 \
+            https://github.com/wrf-model/WRF/releases/download/v4.7.1/v4.7.1.tar.gz \
+            | tar -xz --strip-components=1 -C /tmp/WRF
+
+      - name: Apply and syntax-check SCWRF diagnostics patch
+        run: |
+          python3 -m py_compile scripts/patch_wrf.py
+          python3 scripts/patch_wrf.py /tmp/WRF
+
+      - name: Configure and compile patched WRF
+        working-directory: /tmp/WRF
+        run: |
+          printf '34\n1\n' | ./configure
+          grep -Eq '^DMPARALLEL[[:space:]]*=[[:space:]]*1' configure.wrf
+          grep -Eq '^SFC[[:space:]]*=[[:space:]]*gfortran' configure.wrf
+          ./compile -j 2 em_real > compile.log 2>&1 || {
+            tail -n 120 compile.log
+            exit 1
+          }
+          test -x main/wrf.exe
+          test -x main/real.exe
+          echo "Patched WRF 4.7.1 compiled successfully."
