@@ -19,6 +19,15 @@ GEO_EM=$REPO/static/geo_em.d01.nc
 
 ulimit -s unlimited 2>/dev/null || true
 [[ -f $GEO_EM ]] || die "static/geo_em.d01.nc is missing - run the make-geo workflow once first"
+
+# Refuse to use a stale geogrid built for a different DX/DY. This catches the
+# common case where domain.env changed but make-geo was not rerun.
+geo_header=$(ncdump -h "$GEO_EM") || die "could not inspect $GEO_EM"
+geo_dx=$(awk -F= '/:DX[[:space:]]*=/ {gsub(/[ ;f]/,"",$2); print $2; exit}' <<< "$geo_header")
+geo_dy=$(awk -F= '/:DY[[:space:]]*=/ {gsub(/[ ;f]/,"",$2); print $2; exit}' <<< "$geo_header")
+[[ -n $geo_dx && -n $geo_dy ]] || die "could not read DX/DY from $GEO_EM"
+awk -v actual="$geo_dx" -v expected="$DX" 'BEGIN {exit !(actual+0 == expected+0)}' || die "static geo_em DX=$geo_dx but config requires DX=$DX; run the make-geo workflow before forecasting"
+awk -v actual="$geo_dy" -v expected="$DX" 'BEGIN {exit !(actual+0 == expected+0)}' || die "static geo_em DY=$geo_dy but config requires DY=$DX; run the make-geo workflow before forecasting"
 [[ $FCST_HOURS =~ ^[0-9]+$ ]] || die "FCST_HOURS must be an integer, got '$FCST_HOURS'"
 
 rm -rf "$RUN" "$OUT"
@@ -65,7 +74,7 @@ for fhr in $hours; do
 
   url=$(hrrr_url "$CYCLE" "$fhr")
   echo "== f$(printf '%02d' "$fhr") $vt  <- $url"
-  curl -fsS --retry 5 --retry-delay 10 --retry-all-errors -o GRIBFILE.AAA "$url"
+  curl -fsS --retry 3 --retry-delay 5 --retry-connrefused -o GRIBFILE.AAA "$url"
   add_soil "$CYCLE" "$fhr" GRIBFILE.AAA
 
   /opt/WPS/ungrib.exe > "ungrib_f${fhr}.log" 2>&1 || { tail -n 30 "ungrib_f${fhr}.log"; die "ungrib failed at f${fhr}"; }
