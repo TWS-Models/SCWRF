@@ -140,8 +140,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Deleting these takes 1-2 minutes, so only do it when space is short.
       - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+        run: |
+          if (( $(df --output=avail -BG / | tail -n1 | tr -dc 0-9) < 25 )); then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          fi
+          df -h /
 
       - name: Pull WRF image
         run: |
@@ -175,7 +180,9 @@ jobs:
 
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          if (( $(df --output=avail -BG / | tail -n1 | tr -dc 0-9) < 25 )); then
+            sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          fi
           df -h /
 
       - name: Pull WRF image
@@ -194,6 +201,12 @@ jobs:
         run: |
           mkdir met-in
           for d in met-dl/met-*; do mv "$d/met.tar" "met-in/${d##*/}.tar"; done
+
+      - name: Cache Thompson lookup tables
+        uses: actions/cache@v4
+        with:
+          path: cache/thompson
+          key: thompson-wrf471-${{ hashFiles('Dockerfile') }}
 
       - name: Run forecast cycle
         env:
