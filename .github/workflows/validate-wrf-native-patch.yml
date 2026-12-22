@@ -2,7 +2,7 @@ name: validate-wrf-native-patch
 
 on:
   push:
-    branches: [wrf-native-lightning-uh03]
+    branches: [main]
     paths:
       - "scripts/patch_wrf.py"
       - "Dockerfile"
@@ -69,6 +69,20 @@ jobs:
             tail -n 120 compile.log
             exit 1
           }
-          test -x main/wrf.exe
-          test -x main/real.exe
+          echo "== WRF executable locations after compile"
+          find main run -maxdepth 2 \( -name 'wrf.exe' -o -name 'real.exe' \) -ls 2>/dev/null || true
+          for exe in wrf.exe real.exe; do
+            found=0
+            while IFS= read -r path; do
+              if [[ -x "$path" ]]; then
+                echo "Found executable: $path"
+                found=1
+              fi
+            done < <(find main run -maxdepth 2 -name "$exe" -print 2>/dev/null || true)
+            if [[ "$found" -ne 1 ]]; then
+              echo "::error::WRF build returned success but $exe was not found as an executable."
+              find main run -maxdepth 2 -type f -o -type l 2>/dev/null | head -n 100 || true
+              exit 1
+            fi
+          done
           echo "Patched WRF 4.7.1 compiled successfully."
