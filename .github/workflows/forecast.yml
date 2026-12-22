@@ -100,8 +100,16 @@ jobs:
             check_cycle "$SELECTED" "$HOURS" || { echo "Requested HRRR cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
           else
             SELECTED=""
-            for off in 1 2 3 4 5 6; do
-              candidate=$(date -u -d "$((off * 3)) hours ago" +%Y%m%d%H)
+            # Floor UTC to the latest operational 3-hour boundary. Subtracting
+            # 3-hour durations from the current minute (e.g. 02:16 -> 23:16)
+            # never produces a valid HRRR cycle timestamp.
+            now_hour=$(date -u +%H)
+            base_hour=$((10#$now_hour / 3 * 3))
+            base_day=$(date -u +%Y%m%d)
+            base_cycle=$(printf '%s%02d' "$base_day" "$base_hour")
+            base_epoch=$(date -u -d "${base_day} ${base_hour}:00:00" +%s)
+            for off in 0 1 2 3 4 5; do
+              candidate=$(date -u -d "@$((base_epoch - off * 10800))" +%Y%m%d%H)
               valid_cycle "$candidate" || continue
               if [[ -n "$REQUESTED_HOURS" ]]; then candidate_hours="$REQUESTED_HOURS"; else candidate_hours=$(hours_for_cycle "$candidate"); fi
               if check_cycle "$candidate" "$candidate_hours"; then
