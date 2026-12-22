@@ -56,9 +56,14 @@ add_soil() {
 
 # Newest HRRR cycle (UTC, YYYYMMDDHH) whose last needed forecast hour is already on S3.
 pick_cycle() {
-  local off c h
-  for off in 1 2 3 4 5 6; do
-    c=$(date -u -d "$((off * 3)) hours ago" +%Y%m%d%H)
+  local off c h now_hour base_hour base_day base_epoch
+  # Align to an exact operational cycle boundary before searching backward.
+  now_hour=$(date -u +%H)
+  base_hour=$((10#$now_hour / 3 * 3))
+  base_day=$(date -u +%Y%m%d)
+  base_epoch=$(date -u -d "${base_day} ${base_hour}:00:00" +%s)
+  for off in 0 1 2 3 4 5; do
+    c=$(date -u -d "@$((base_epoch - off * 10800))" +%Y%m%d%H)
     case "${c:8:2}" in
       00|06|12|18) h=12 ;;
       03|09|15|21) h=6 ;;
