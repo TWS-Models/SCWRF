@@ -1,6 +1,14 @@
 name: validate-wrf-native-patch
 
 on:
+  push:
+    branches: [wrf-native-lightning-uh03]
+    paths:
+      - "scripts/patch_wrf.py"
+      - "Dockerfile"
+      - "config/namelist.input.template"
+      - "scripts/tiles.py"
+      - ".github/workflows/validate-wrf-native-patch.yml"
   pull_request:
     paths:
       - "scripts/patch_wrf.py"
