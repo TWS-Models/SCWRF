@@ -53,7 +53,7 @@ RUN set -eux; \
     printf '34\n1\n' | ./configure > configure.log 2>&1 || { cat configure.log; exit 1; }; \
     grep -Eq '^DMPARALLEL[[:space:]]*=[[:space:]]*1' configure.wrf; \
     grep -Eq '^SFC[[:space:]]*=[[:space:]]*gfortran' configure.wrf; \
-    (./compile -j "${BUILD_JOBS}" em_real > compile.log 2>&1 || ./compile em_real >> compile.log 2>&1) || true; \
+    ./compile em_real > compile.log 2>&1 || { tail -n 180 compile.log; exit 1; }; \
     test -x main/wrf.exe -a -x main/real.exe || { tail -n 80 compile.log; exit 1; }; \
     git clone --depth 1 --branch "v${WPS_VERSION}" https://github.com/wrf-model/WPS.git /opt/WPS; \
     cd /opt/WPS; \
