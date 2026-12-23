@@ -2,9 +2,9 @@ name: wrf-forecast
 
 on:
   schedule:
-    # Start at the top of every 3-hour UTC cycle. The planner selects the
-    # newest HRRR cycle whose complete required inputs are already published.
-    - cron: "0 0,3,6,9,12,15,18,21 * * *"
+    # Run 17 minutes past each 3-hour UTC boundary to avoid GitHub Actions
+    # scheduler congestion at :00. The planner selects the newest complete HRRR cycle.
+    - cron: "17 0,3,6,9,12,15,18,21 * * *"
   workflow_dispatch:
     inputs:
       cycle:
