@@ -10,6 +10,8 @@ on:
       - "scripts/run_cycle.sh"
       - "scripts/run_wrfda_radar.sh"
       - "scripts/tiles.py"
+      - "scripts/plot.py"
+      - "scripts/obs_frame0.py"
       - ".github/workflows/physics-smoke-test.yml"
   workflow_dispatch:
 
@@ -42,15 +44,31 @@ jobs:
           path: cache/thompson
           key: thompson-wrf471-${{ hashFiles('Dockerfile') }}
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get current radar and weather reports for hour 0
+        run: |
+          pip install -q numpy pygrib
+          source scripts/lib.sh
+          CYCLE=$(pick_cycle)
+          echo "CYCLE=$CYCLE" >> "$GITHUB_ENV"
+          python3 scripts/obs_frame0.py "$CYCLE" obs0.npz
+
       - name: Run 1-hour forecast
         run: |
           docker run --rm --ulimit stack=-1:-1 -v "$PWD":/work \
-            -e FCST_HOURS=1 -e NP=4 -e STAGE=all \
+            -e CYCLE -e FCST_HOURS=1 -e NP=4 -e STAGE=all \
             "$IMAGE" bash /work/scripts/run_cycle.sh
 
       - name: Fix ownership of outputs
         if: always()
         run: sudo chown -R "$(id -u):$(id -g)" out || true
+
+      - name: Check that hour 0 used the observations
+        run: |
+          python3 -c 'import json; o = json.load(open("out/site/map/layers.json"))["observed"]; print(o); assert len(o) == 4'
 
       - uses: actions/upload-artifact@v4
         if: always()

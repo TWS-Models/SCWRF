@@ -208,6 +208,19 @@ jobs:
           path: cache/thompson
           key: thompson-wrf471-${{ hashFiles('Dockerfile') }}
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get current radar and weather reports for hour 0
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          CYCLE: ${{ needs.plan.outputs.cycle }}
+        run: |
+          pip install -q numpy pygrib
+          python3 scripts/obs_frame0.py "$CYCLE" obs0.npz
+
       - name: Run forecast cycle (mandatory NEXRAD velocity + reflectivity WRFDA)
         env:
           CYCLE: ${{ needs.plan.outputs.cycle }}

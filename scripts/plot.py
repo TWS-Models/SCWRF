@@ -20,6 +20,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.colors import BoundaryNorm, ListedColormap  # noqa: E402
 from netCDF4 import Dataset, chartostring  # noqa: E402
+import obs_frame0  # noqa: E402
 
 warnings.filterwarnings("ignore")
 
@@ -131,6 +132,21 @@ def plot_fcst(files, outdir, cycle):
     precip = (d["rain"] - d["rain"][0]) / 25.4            # inches since start
     refl = d["refl"]
 
+    # hour 0: show current conditions where they are available
+    model = {"temp": t2f[0], "wind": wspd[0]}
+    if refl is not None:
+        model["refl"] = refl[0]
+    here = os.path.dirname(os.path.abspath(__file__))
+    seen = obs_frame0.apply(os.path.join(here, "../obs0.npz"), cycle, lat, lon, hgt, model)
+    if "temp" in seen:
+        t2f[0] = seen["temp"]
+    if "refl" in seen:
+        refl[0] = seen["refl"]
+    observed = {k for k, name in (("t2", "temp"), ("refl", "refl")) if name in seen}
+    if "wind" in seen:  # speed shading only; the barbs stay the model's
+        wspd[0] = seen["wind"]
+        observed.add("wind")
+
     tlo = np.floor(np.nanmin(t2f) / 5) * 5
     thi = np.ceil(np.nanmax(t2f) / 5) * 5
     wmax = max(30.0, np.ceil(np.nanmax(wspd) / 10) * 10)
@@ -148,7 +164,7 @@ def plot_fcst(files, outdir, cycle):
         decorate(ax, lon, lat, hgt, land)
         fig.colorbar(mesh, ax=ax, shrink=0.8, pad=0.02)
         valid = d["times"][i]
-        ax.set_title(f"{title}\nWRF {dxkm:g} km | HRRR init {cycle[:8]} {cycle[8:]}Z | "
+        ax.set_title(f"{title}{' (observed)' if i == 0 and key in observed else ''}\nWRF {dxkm:g} km | HRRR init {cycle[:8]} {cycle[8:]}Z | "
                      f"+{i:02d} h | valid {valid:%Y-%m-%d %H:%M} UTC", fontsize=9)
         fig.tight_layout()
         fig.savefig(os.path.join(outdir, f"{key}_f{i:02d}.png"))

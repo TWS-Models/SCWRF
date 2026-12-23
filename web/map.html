@@ -14,7 +14,7 @@ function show() {
   const f = l.hours[+h.value];
   // the version changes with every update, so an old cached tile is never reused
   img.setUrl(`${base}${l.id}_${f}.png?v=${D.version}`);
-  t.textContent = `Run ${D.cycle.replace('_', ' ').slice(0, 16)} UTC | Forecast hour +${f} | colors run from ${l.lo} to ${l.hi}`;
+  t.textContent = `Run ${D.cycle.replace('_', ' ').slice(0, 16)} UTC | Forecast hour +${f}${f === 0 && D.observed?.includes(v.value) ? ' (observed)' : ''} | colors run from ${l.lo} to ${l.hi}`;
 }
 async function load() {
   try {
