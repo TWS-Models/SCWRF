@@ -46,10 +46,10 @@ cp "$RADAR_DIR/output/ob.radar" "$WORK/ob.radar"
 cp "$RADAR_DIR/input/manifest.json" "$WORK/radar-manifest.json"
 cp "$RADAR_DIR/output/ob.report.json" "$WORK/radar-observation-report.json"
 
-python3 - "$WORK/namelist.input" "$CYCLE" "$DX" "$E_WE" "$E_SN" "$E_VERT" <<'PY'
+python3 - "$WORK/namelist.input" "$CYCLE" "$DX" "$E_WE" "$E_SN" "$E_VERT" "$SF_SURFACE_PHYSICS" "$NUM_SOIL_LAYERS" "$BE_TUNING" <<'PY'
 import datetime as dt
 import sys
-path, cycle_text, dx, e_we, e_sn, e_vert = sys.argv[1:]
+path, cycle_text, dx, e_we, e_sn, e_vert, lsm, soil_layers, be_tuning = sys.argv[1:]
 cycle = dt.datetime.strptime(cycle_text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
 stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S.0000")
 start, end = cycle - dt.timedelta(minutes=20), cycle + dt.timedelta(minutes=20)
@@ -80,6 +80,11 @@ text = f"""&wrfvar1
 /
 &wrfvar7
  cv_options = 3,
+ as1 = {be_tuning},
+ as2 = {be_tuning},
+ as3 = {be_tuning},
+ as4 = {be_tuning},
+ as5 = {be_tuning},
  cloud_cv_options = 1,
 /
 &wrfvar8
@@ -145,10 +150,10 @@ text = f"""&wrfvar1
  ra_lw_physics = 4,
  ra_sw_physics = 4,
  sf_sfclay_physics = 5,
- sf_surface_physics = 3,
+ sf_surface_physics = {lsm},
  bl_pbl_physics = 5,
  cu_physics = 0,
- num_soil_layers = 9,
+ num_soil_layers = {soil_layers},
 /
 &scm
 /

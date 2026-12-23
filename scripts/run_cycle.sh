@@ -28,6 +28,11 @@ geo_dy=$(awk -F= '/:DY[[:space:]]*=/ {gsub(/[ ;f]/,"",$2); print $2; exit}' <<< 
 [[ -n $geo_dx && -n $geo_dy ]] || die "could not read DX/DY from $GEO_EM"
 awk -v actual="$geo_dx" -v expected="$DX" 'BEGIN {exit !(actual+0 == expected+0)}' || die "static geo_em DX=$geo_dx but config requires DX=$DX; run the make-geo workflow before forecasting"
 awk -v actual="$geo_dy" -v expected="$DX" 'BEGIN {exit !(actual+0 == expected+0)}' || die "static geo_em DY=$geo_dy but config requires DY=$DX; run the make-geo workflow before forecasting"
+for dim in "WEST-EAST $E_WE" "SOUTH-NORTH $E_SN"; do
+  read -r name want <<< "$dim"
+  have=$(awk -v key=":${name}_GRID_DIMENSION" '$1==key {print $3; exit}' <<< "$geo_header")
+  [[ $have == "$want" ]] || die "static geo_em $name size is '$have' but config requires $want; run the make-geo workflow"
+done
 [[ $FCST_HOURS =~ ^[0-9]+$ ]] || die "FCST_HOURS must be an integer, got '$FCST_HOURS'"
 
 rm -rf "$RUN" "$OUT"
