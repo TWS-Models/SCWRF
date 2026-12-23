@@ -6,6 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt, matplotlib.tri as mtri
 from matplotlib.colors import ListedColormap
 from netCDF4 import Dataset
+import obs_frame0
 warnings.filterwarnings("ignore")
 G, RD, CP, LV, EPS = 9.81, 287.05, 1005.0, 2.5e6, 0.622
 
@@ -201,6 +202,20 @@ def fields(ds):
             acc[key] = g(key)*(1 if key == "UP_HELI_MAX" else {"m": 39.37, "mm": .03937}.get(ds[key].units.strip(), 39.37))
     return out, acc
 
+# hour-0 layer -> the field observations can replace
+OBSERVED = {"refl": "Composite Reflectivity (dBZ)", "temp": "2m Temperature (F)",
+            "dewp": "2m Dew Point (F)", "wind": "10m Wind (kt)"}
+
+def observe(ds, out):
+    """Swap observed values into hour 0; returns the names of the layers changed."""
+    cycle = re.sub(r"\D", "", getattr(ds, "START_DATE", ""))[:10]
+    grid = [np.ma.filled(ds[n][0], np.nan).astype(float) for n in ("XLAT", "XLONG", "HGT")]
+    here = os.path.dirname(os.path.abspath(__file__))
+    new = obs_frame0.apply(os.path.join(here, "../obs0.npz"), cycle, *grid, {k: out[n][0] for k, n in OBSERVED.items()})
+    for key, val in new.items():
+        out[OBSERVED[key]] = (val, *out[OBSERVED[key]][1:])
+    return [OBSERVED[k] for k in new]
+
 def main(outdir, files):
     os.makedirs(outdir, exist_ok=True); files = sorted(files)
     with Dataset(files[0]) as ds:
@@ -216,6 +231,7 @@ def main(outdir, files):
     index = f"{outdir}/layers.json"
     layers = json.load(open(index))["layers"] if os.path.exists(index) else {}
     hist = []
+    observed = json.load(open(index)).get("observed", []) if os.path.exists(index) else []
     shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../web/map.html"), f"{outdir}/index.html")
     def save(name, val, lo, hi, cmap, hide, h):
         img = mtri.LinearTriInterpolator(tri, np.nan_to_num(val, nan=-9e9).ravel())(gx, gy).filled(-9e9)
@@ -233,6 +249,8 @@ def main(outdir, files):
             hist.append(dict(np.load(done))); continue
         with Dataset(f) as ds:
             out, acc = fields(ds)
+            if h == 0:
+                observed = observe(ds, out)
         hist.append(acc)
         for name, spec in out.items():
             save(name, *spec, h)
@@ -266,7 +284,7 @@ def main(outdir, files):
         if "HAIL_MAX2D" in acc:
             save("Max Hail Size Run Max (in)", np.max([x["HAIL_MAX2D"] for x in hist], 0), 0, 3, "turbo", .1, h)
         np.savez(done, **acc)
-        json.dump({"bounds": [[float(lat_) for lat_ in (lat.min(), lon.min())], [float(lat.max()), float(lon.max())]], "cycle": cycle, "version": int(time.time()), "layers": layers},
+        json.dump({"bounds": [[float(lat_) for lat_ in (lat.min(), lon.min())], [float(lat.max()), float(lon.max())]], "cycle": cycle, "version": int(time.time()), "observed": observed, "layers": layers},
                   open(index, "w"))
     print(len(layers), "layers")
 
