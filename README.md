@@ -1,28 +1,31 @@
 # SCWRF scorecard
 
-4 forecasts, 2023032200 to 2026122300 UTC. MAE is the typical miss (lower is better). Bias above zero means the model is too high.
+5 forecasts, 2023032200 to 2026122306 UTC. MAE is the typical miss (lower is better). Bias above zero means the model is too high.
 
 ## Temperature (F)
 
 | Forecast hours | Matches | SCWRF MAE | HRRR MAE | SCWRF bias | HRRR bias |
 |---|---|---|---|---|---|
-| All | 679 | 2.93 | 2.06 | +0.36 | +0.18 |
-| 1-6 | 467 | 2.86 | 1.81 | -0.07 | -0.20 |
-| 7-18 | 212 | 3.09 | 2.59 | +1.30 | +1.01 |
+| All | 1330 | 3.53 | 2.82 | +0.45 | +1.16 |
+| 1-6 | 565 | 3.04 | 2.05 | +0.05 | +0.06 |
+| 7-18 | 445 | 3.33 | 2.27 | -0.21 | +0.86 |
+| 19-48 | 320 | 4.69 | 4.93 | +2.06 | +3.51 |
 
 ## Dew point (F)
 
 | Forecast hours | Matches | SCWRF MAE | HRRR MAE | SCWRF bias | HRRR bias |
 |---|---|---|---|---|---|
-| All | 671 | 4.04 | 3.21 | +0.57 | -1.71 |
-| 1-6 | 459 | 4.25 | 2.77 | +1.04 | -1.23 |
-| 7-18 | 212 | 3.59 | 4.14 | -0.44 | -2.74 |
+| All | 1322 | 5.71 | 5.93 | +1.49 | -4.11 |
+| 1-6 | 557 | 4.34 | 3.18 | +0.89 | -1.60 |
+| 7-18 | 445 | 6.35 | 5.40 | +3.63 | -2.88 |
+| 19-48 | 320 | 7.21 | 11.47 | -0.44 | -10.18 |
 
 ## 10 m wind speed (kt)
 
 | Forecast hours | Matches | SCWRF MAE | HRRR MAE | SCWRF bias | HRRR bias |
 |---|---|---|---|---|---|
-| All | 1409 | 4.66 | 3.82 | +1.76 | +1.33 |
-| 1-6 | 961 | 4.90 | 3.77 | +1.98 | +1.39 |
-| 7-18 | 448 | 4.13 | 3.93 | +1.31 | +1.21 |
+| All | 2800 | 3.70 | 3.17 | +1.25 | +1.16 |
+| 1-6 | 1178 | 4.66 | 3.66 | +1.83 | +1.40 |
+| 7-18 | 930 | 3.34 | 3.19 | +0.66 | +0.81 |
+| 19-48 | 692 | 2.55 | 2.32 | +1.07 | +1.22 |
 
