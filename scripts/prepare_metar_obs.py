@@ -21,9 +21,10 @@ UTC = dt.timezone.utc
 IEM = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py"
 NETWORKS = ("CA_ASOS", "AZ_ASOS", "NV_ASOS")
 MISSING = -888888.0
-# Broad envelope around the current SoCal domain; OBSPROC/WRFDA does final
-# grid filtering. This avoids pulling every station in each state network.
-BOUNDS = (31.3, 36.0, -120.3, -115.2)  # south, north, west, east
+# Geographic envelope for the expanded SCWRF domain: Central/Southern
+# California through Yuma, with adjacent Pacific stations. OBSPROC performs
+# the final Lambert-grid filtering.
+BOUNDS = (31.5, 36.5, -122.0, -113.5)  # south, north, west, east
 
 
 def stamp(value: dt.datetime) -> str:
