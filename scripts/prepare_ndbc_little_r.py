@@ -29,7 +29,7 @@ def header(obs):
         f'{"FM-18 BUOY":<40.40}', f'{"NOAA NDBC":<40.40}',
         f20(0.0), i10(4), i10(0), i10(0), i10(1), i10(0),
         f'{"F":<10}', f'{"F":<10}', f'{"F":<10}',
-        i10(-888888), i10(-888888),
+        i10(int(when.timestamp())), i10(when.timetuple().tm_yday),
         f'{when:%Y%m%d%H%M%S}'.ljust(20),
     ]
     # LITTLE_R header fields: SLP, reference pressure, ground temperature,
