@@ -86,6 +86,7 @@ path, cycle_text, dx, e_we, e_sn, e_vert, lsm, soil_layers, be_tuning = sys.argv
 cycle = dt.datetime.strptime(cycle_text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
 stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S.0000")
 start, end = cycle - dt.timedelta(minutes=20), cycle + dt.timedelta(minutes=20)
+use_buoy = ".true." if os.environ.get("ENABLE_NDBC_ASSIMILATION", "0") == "1" else ".false."
 text = f"""&wrfvar1
  var4d = .false.,
  print_detail_radar = .true.,
@@ -103,7 +104,7 @@ text = f"""&wrfvar1
  use_radar_rf = .true.,
  use_radar_rhv = .false.,
  use_radar_rqv = .false.,
- use_buoyobs = {".true." if os.environ.get("ENABLE_NDBC_ASSIMILATION", "0") == "1" else ".false."},
+ use_buoyobs = {use_buoy},
 
 &wrfvar5
 /
