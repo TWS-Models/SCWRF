@@ -143,7 +143,7 @@ def main() -> int:
     parser.add_argument("--input-dir", type=Path, default=Path("radar-input"))
     parser.add_argument("--wrfinput", type=Path, required=True, help="WRF wrfinput_d01 model-grid file")
     parser.add_argument("--output", type=Path, default=Path("radar-output/ob.radar"))
-    parser.add_argument("--sites", nargs="+", default=["KSOX", "KNKX", "KVTX", "KYUX"])
+    parser.add_argument("--sites", nargs="+", default=["KSOX", "KNKX", "KVTX", "KYUX", "KVBX", "KEYX"])
     parser.add_argument("--max-range-km", type=float, default=150.0)
     parser.add_argument("--cells", type=int, default=3, help="super-observation box width in model cells")
     parser.add_argument("--layer-m", type=float, default=500.0)
