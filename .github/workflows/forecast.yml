@@ -20,6 +20,18 @@ on:
         required: false
         type: boolean
         default: false
+      urban:
+        description: "Experiment: 1 = Noah + urban canopy, 0 = RUC (blank = config/domain.env)"
+        required: false
+        default: ""
+      e_vert:
+        description: "Experiment: vertical levels (blank = config/domain.env)"
+        required: false
+        default: ""
+      dzbot:
+        description: "Experiment: lowest layer thickness in metres (blank = config/domain.env)"
+        required: false
+        default: ""
       enable_metar_assimilation:
         description: "Assimilate ASOS/METAR surface reports with radar"
         required: false
@@ -239,12 +251,15 @@ jobs:
           pip install -q numpy pygrib
           python3 scripts/obs_frame0.py "$CYCLE" obs0.npz
 
-      - name: Run forecast cycle (mandatory NEXRAD velocity + reflectivity WRFDA)
+      - name: Run forecast cycle (mandatory NEXRAD velocity WRFDA)
         env:
           CYCLE: ${{ needs.plan.outputs.cycle }}
           FCST_HOURS: ${{ needs.plan.outputs.hours }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NP: 4
+          URBAN: ${{ inputs.urban }}
+          E_VERT: ${{ inputs.e_vert }}
+          DZBOT: ${{ inputs.dzbot }}
           SAVE_WRFDA_INPUTS: ${{ needs.plan.outputs.save_init }}
           ENABLE_METAR_ASSIMILATION: ${{ needs.plan.outputs.enable_metar }}
           ENABLE_NDBC_ASSIMILATION: ${{ needs.plan.outputs.enable_ndbc }}
@@ -253,7 +268,7 @@ jobs:
           rc=0
           docker run --rm --ulimit stack=-1:-1 \
             -v "$PWD":/work \
-            -e CYCLE -e FCST_HOURS -e NP -e SAVE_WRFDA_INPUTS -e ENABLE_METAR_ASSIMILATION -e ENABLE_NDBC_ASSIMILATION -e STAGE=model -e SKIP_TILES=1 \
+            -e CYCLE -e FCST_HOURS -e NP -e URBAN -e E_VERT -e DZBOT -e SAVE_WRFDA_INPUTS -e ENABLE_METAR_ASSIMILATION -e ENABLE_NDBC_ASSIMILATION -e STAGE=model -e SKIP_TILES=1 \
             "$IMAGE" bash /work/scripts/run_cycle.sh || rc=$?
           echo "$rc" > /tmp/wrf_exit
           wait "$publisher" || true

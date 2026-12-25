@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mandatory NEXRAD radial-velocity and reflectivity assimilation. Called after real.exe and before wrf.exe.
+# Mandatory NEXRAD radial-velocity assimilation. Called after real.exe and before wrf.exe.
 set -euo pipefail
 
 : "${CYCLE:?CYCLE must be YYYYMMDDHH}"
@@ -115,7 +115,7 @@ text = f"""&wrfvar1
 &wrfvar4
  use_radarobs = .true.,
  use_radar_rv = .true.,
- use_radar_rf = .true.,
+ use_radar_rf = .false.,
  use_radar_rhv = .false.,
  use_radar_rqv = .false.,
  use_buoyobs = {use_buoy},
@@ -134,7 +134,7 @@ text = f"""&wrfvar1
  as3 = {be_tuning},
  as4 = {be_tuning},
  as5 = {be_tuning},
- cloud_cv_options = 1,
+ cloud_cv_options = 0,
 /
 &wrfvar8
 /
@@ -226,24 +226,13 @@ cd "$WORK"
 test -x ./da_wrfvar.exe
 test -s fg && test -s wrfbdy_d01 && test -s ob.radar && test -s be.dat
 ulimit -s unlimited || true
-echo "== running WRFDA 3DVAR radial-velocity + reflectivity assimilation"
+echo "== running WRFDA 3DVAR radial-velocity assimilation"
 grep -Fq "use_radar_rv = .true.," namelist.input || die "WRFDA radial-velocity assimilation is disabled"
-grep -Fq "use_radar_rf = .true.," namelist.input || die "WRFDA reflectivity assimilation is disabled"
+# Reflectivity is off: it needs cv_options 5 or 7 with a domain-specific be.dat.
 set +e
 mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
 rc=$?
-if [[ $rc -ne 0 || ! -s wrfvar_output ]]; then
-  # The real error is usually in rsl.error.0000, not wrfda.log.
-  echo "== WRFDA failed with reflectivity (status $rc); last lines of its logs:"
-  tail -n 30 rsl.error.0000 wrfda.log
-  cp rsl.error.0000 "$RADAR_DIR/rsl.error.reflectivity" 2>/dev/null
-  echo "::warning::WRFDA failed with reflectivity; retrying with radial velocity only"
-  rm -f wrfvar_output rsl.out.* rsl.error.*
-  sed -i 's/use_radar_rf = .true.,/use_radar_rf = .false.,/' namelist.input
-  mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
-  rc=$?
-  [[ $rc -eq 0 ]] || tail -n 30 rsl.error.0000
-fi
+[[ $rc -eq 0 ]] || tail -n 30 rsl.error.0000 wrfda.log
 if [[ ( $rc -ne 0 || ! -s wrfvar_output ) && -s ob.ascii ]]; then
   cp rsl.error.0000 "$RADAR_DIR/rsl.error.conventional" 2>/dev/null
   echo "::warning::WRFDA failed with surface/buoy observations; retrying with radar velocity only"
