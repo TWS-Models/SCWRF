@@ -25,6 +25,11 @@ on:
         required: false
         type: boolean
         default: false
+      enable_ndbc_assimilation:
+        description: "Experimental: assimilate NOAA NDBC buoy/C-MAN observations with radar (requires successful NDBC OBSPROC smoke test)"
+        required: false
+        type: boolean
+        default: false
 
 # Never run two cycles at once; a late run waits for the previous one.
 concurrency:
@@ -45,6 +50,7 @@ jobs:
       matrix: ${{ steps.p.outputs.matrix }}
       save_init: ${{ steps.p.outputs.save_init }}
       enable_metar: ${{ steps.p.outputs.enable_metar }}
+      enable_ndbc: ${{ steps.p.outputs.enable_ndbc }}
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +62,7 @@ jobs:
           REQUESTED_HOURS: ${{ inputs.fcst_hours }}
           SAVE_INIT: ${{ github.event_name == 'workflow_dispatch' && inputs.save_wrfda_inputs || false }}
           ENABLE_METAR: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_metar_assimilation || false }}
+          ENABLE_NDBC: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ndbc_assimilation || false }}
         run: |
           source scripts/lib.sh
           source config/domain.env
@@ -137,6 +144,7 @@ jobs:
           echo "matrix=[$(seq -s, 0 "$HOURS")]" >> "$GITHUB_OUTPUT"
           echo "save_init=$SAVE_INIT" >> "$GITHUB_OUTPUT"
           echo "enable_metar=$ENABLE_METAR" >> "$GITHUB_OUTPUT"
+          echo "enable_ndbc=$ENABLE_NDBC" >> "$GITHUB_OUTPUT"
 
   wps:
     needs: plan
@@ -237,12 +245,13 @@ jobs:
           NP: 4
           SAVE_WRFDA_INPUTS: ${{ needs.plan.outputs.save_init }}
           ENABLE_METAR_ASSIMILATION: ${{ needs.plan.outputs.enable_metar }}
+          ENABLE_NDBC_ASSIMILATION: ${{ needs.plan.outputs.enable_ndbc }}
         run: |
           bash scripts/publish_live.sh & publisher=$!
           rc=0
           docker run --rm --ulimit stack=-1:-1 \
             -v "$PWD":/work \
-            -e CYCLE -e FCST_HOURS -e NP -e SAVE_WRFDA_INPUTS -e ENABLE_METAR_ASSIMILATION -e STAGE=model -e SKIP_TILES=1 \
+            -e CYCLE -e FCST_HOURS -e NP -e SAVE_WRFDA_INPUTS -e ENABLE_METAR_ASSIMILATION -e ENABLE_NDBC_ASSIMILATION -e STAGE=model -e SKIP_TILES=1 \
             "$IMAGE" bash /work/scripts/run_cycle.sh || rc=$?
           echo "$rc" > /tmp/wrf_exit
           wait "$publisher" || true
