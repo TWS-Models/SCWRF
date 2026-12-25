@@ -94,9 +94,9 @@ def parse_reports(cycle: dt.datetime, rows):
         station = (row.get("station") or "").strip().upper()
         if not station:
             continue
-        # IEM station elevation metadata is in feet.
-        elev_ft = number(row, "elevation")
-        elev_m = elev_ft * 0.3048 if elev_ft is not None else 0.0
+        # IEM reports station elevation in metres.
+        elev = number(row, "elevation")
+        elev_m = elev if elev is not None else 0.0
         if not (-500 <= elev_m <= 5000):
             continue
         report = {
@@ -140,7 +140,7 @@ def little_r_header(report):
         i10(report["valid_fields"]), i10(0), i10(0), i10(1), i10(0),
         f'{"F":<10}', f'{"F":<10}', f'{"F":<10}',
         i10(int(when.timestamp())), i10(when.timetuple().tm_yday),
-        f'{when:%Y%m%d%H%M%S}'.ljust(20),
+        f'{when:%Y%m%d%H%M%S}'.rjust(20),
     ]
     # SLP, reference pressure, ground temp, SST, PSFC, precip, max/min/night
     # temperatures, 3/24-h pressure tendency, cloud, ceiling, PW.
