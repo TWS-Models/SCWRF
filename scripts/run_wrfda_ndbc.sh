@@ -110,8 +110,9 @@ open(path, "w").write(namelist)
 PY
 cd "$WORK"
 ulimit -s unlimited || true
-./obsproc.exe > obsproc.log 2>&1
-obsproc_rc=$?
+obsproc_rc=0
+./obsproc.exe > obsproc.log 2>&1 || obsproc_rc=$?
+for f in obs_gts_*.3DVAR; do [[ -s $f ]] && cp "$f" ob.ascii; done
 # Preserve diagnostics even when OBSPROC rejects every report. This is
 # essential for diagnosing projection/domain failures in CI.
 cp obsproc.log "$OUT/ndbc_obsproc.log" 2>/dev/null || true
