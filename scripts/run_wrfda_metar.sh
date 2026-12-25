@@ -2,9 +2,9 @@
 # Optional conventional METAR assimilation preparation. Called by the radar
 # WRFDA stage only when ENABLE_METAR_ASSIMILATION=1.
 set -euo pipefail
-: "\${CYCLE:?CYCLE must be YYYYMMDDHH}"
-REPO=\${REPO:-/work}
-RADAR_DIR=\${RADAR_DIR:-$REPO/run/radar}
+: "${CYCLE:?CYCLE must be YYYYMMDDHH}"
+REPO=${REPO:-/work}
+RADAR_DIR=${RADAR_DIR:-$REPO/run/radar}
 OUT="$RADAR_DIR/output"
 WORK="$RADAR_DIR/metar-work"
 mkdir -p "$OUT"
@@ -13,7 +13,7 @@ mkdir -p "$WORK"
 echo "== downloading and QC'ing ASOS/METAR reports for $CYCLE"
 python3 "$REPO/scripts/prepare_metar_obs.py" \
   --cycle "$CYCLE" --output "$OUT/obs.little_r" \
-  --window-minutes "\${METAR_WINDOW_MINUTES:-20}"
+  --window-minutes "${METAR_WINDOW_MINUTES:-20}"
 test -s "$OUT/obs.little_r" || { echo "No LITTLE_R station reports"; exit 1; }
 test -x /opt/WRFDA/var/obsproc/obsproc.exe || {
   echo "WRFDA OBSPROC executable missing; rebuild the WRF image"; exit 1;
