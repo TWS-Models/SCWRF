@@ -74,7 +74,7 @@ def parse_reports(cycle: dt.datetime, rows):
             continue
         if not (south <= lat <= north and west <= lon <= east):
             continue
-        if not (-80 <= temp_f <= 140 and -100 <= dew_f <= 100):
+        if not (-80 <= temp_f <= 140):
             continue
         if dew_f is not None and (dew_f > temp_f + 3 or not (-100 <= dew_f <= 100)):
             continue
@@ -167,7 +167,7 @@ def write_little_r(reports, path: Path):
         # End-of-report record: pressure and height use the -777777 flag.
         ending = [-777777.0, -777777.0] + [MISSING]*8
         lines.append("".join(f13(v) + i10(-88 if v == MISSING else 0) for v in ending))
-        lines.append(f"{4:7d}{0:7d}{0:7d}")
+        lines.append(f'{report["valid_fields"]:7d}{0:7d}{0:7d}')
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="ascii")
     return len(lines)//4
 
