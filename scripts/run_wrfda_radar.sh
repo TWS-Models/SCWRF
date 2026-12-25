@@ -254,4 +254,18 @@ cp wrfvar_output "$WRF_DIR/wrfinput_d01"
 cp wrfda.log "$RADAR_DIR/wrfda.log"
 cp rsl.out.* rsl.error.* "$RADAR_DIR/" 2>/dev/null || true
 cp wrfvar_output "$RADAR_DIR/wrfvar_output"
+if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
+  python3 - "$RADAR_DIR/output/ndbc_report.json" "$RADAR_DIR/output/ndbc_assimilation_report.json" <<'PY'
+import json, sys
+src, dst = sys.argv[1:]
+try:
+    report = json.load(open(src))
+except Exception:
+    report = {"source": "NOAA NDBC"}
+report["assimilation_status"] = "WRFDA analysis completed with NDBC ob.ascii supplied; individual accepted-observation count must be confirmed from WRFDA diagnostics"
+report["wrfda_input"] = "ob.ascii"
+report["wrfda_log"] = "wrfda.log"
+json.dump(report, open(dst, "w"), indent=2)
+PY
+fi
 echo "== WRFDA assimilation complete; radar-adjusted analysis installed as wrfinput_d01"
