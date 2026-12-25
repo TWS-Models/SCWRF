@@ -318,8 +318,9 @@ jobs:
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
             bash -c 'python3 /work/scripts/tiles.py /work/live_out/map /work/run/wrf/wrfout_d01_*'
-          sudo mkdir -p out/site/map
+          sudo mkdir -p out/site/map out/site/observations
           sudo cp live_out/map/*.png live_out/map/layers.json live_out/map/index.html out/site/map/
+          if [[ -d live_out/observations ]]; then sudo cp live_out/observations/* out/site/observations/; fi
 
       - name: Make the live forecast the site homepage
         run: |
