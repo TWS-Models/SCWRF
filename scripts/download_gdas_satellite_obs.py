@@ -67,6 +67,17 @@ def download(url: str, destination: Path) -> dict:
     raise RuntimeError(f"failed to download {url}: {last_error}") from last_error
 
 
+def download_any(urls: list[str], destination: Path) -> dict:
+    errors = []
+    for url in urls:
+        try:
+            return download(url, destination)
+        except Exception as exc:
+            errors.append(f"{url}: {exc}")
+            print(f"::warning::GDAS source path failed; trying alternate path: {url}")
+    raise RuntimeError("all GDAS source paths failed: " + " | ".join(errors))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cycle", required=True, help="GDAS cycle YYYYMMDDHH UTC")
@@ -78,10 +89,22 @@ def main() -> int:
     # requested HRRR analysis time, which may be 3 hours later.
     gdas_cycle = cycle.replace(hour=(cycle.hour // 6) * 6)
     day, hour = gdas_cycle.strftime("%Y%m%d"), gdas_cycle.strftime("%H")
-    root = f"{BASE}/gdas.{day}/{hour}/atmos"
+    day_root = f"{BASE}/gdas.{day}"
+    root = f"{day_root}/{hour}/atmos"
     products = {
-        "prepbufr": (f"{root}/gdas.t{hour}z.prepbufr", args.output_dir / "ob.bufr"),
-        "satwnd": (f"{root}/gdas.t{hour}z.satwnd.tm00.bufr_d", args.output_dir / "satwnd.bufr"),
+        # NCEP publishes the unrestricted PREPBUFR file with the .nr suffix
+        # at the date directory; retain an alternate layout for mirrors.
+        "prepbufr": (
+            [f"{day_root}/gdas.t{hour}z.prepbufr.nr",
+             f"{root}/gdas.t{hour}z.prepbufr"],
+            args.output_dir / "ob.bufr",
+        ),
+        # WRFDA's own 4.7.1 documentation specifies this /HH/atmos path.
+        "satwnd": (
+            [f"{root}/gdas.t{hour}z.satwnd.tm00.bufr_d",
+             f"{day_root}/gdas.t{hour}z.satwnd.tm00.bufr_d"],
+            args.output_dir / "satwnd.bufr",
+        ),
     }
     report = {
         "requested_hrrr_cycle": args.cycle,
@@ -89,8 +112,8 @@ def main() -> int:
         "source": "NOAA/NCEP GDAS",
         "products": {},
     }
-    for name, (url, path) in products.items():
-        report["products"][name] = download(url, path)
+    for name, (urls, path) in products.items():
+        report["products"][name] = download_any(urls, path)
         print(f"{name}: downloaded {report['products'][name]['bytes']} bytes")
     report["status"] = "ready"
     args.output_dir.mkdir(parents=True, exist_ok=True)
