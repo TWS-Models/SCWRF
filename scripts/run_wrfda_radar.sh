@@ -105,7 +105,7 @@ text = f"""&wrfvar1
  use_radar_rhv = .false.,
  use_radar_rqv = .false.,
  use_buoyobs = {use_buoy},
-
+/
 &wrfvar5
 /
 &wrfvar6
