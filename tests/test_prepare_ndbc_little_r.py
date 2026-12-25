@@ -26,6 +26,9 @@ def test_little_r_record_widths_and_buoy_type():
     assert len(h) == 620
     assert "FM-18 BUOY" in h
     assert "NOAA NDBC" in h
+    # LITTLE_R stores the observation timestamp in the A20 field after two integer placeholders.
+    assert h[300:320].strip() == "20261224000000"
+    assert h[280:300].split() == ["-888888", "-888888"]
     assert len(d) == 200
     assert " 101320.00000" in h
 
