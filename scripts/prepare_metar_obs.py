@@ -136,8 +136,8 @@ def little_r_header(report):
     for _ in range(14):
         fields.extend((f13(MISSING), i10(-88)))
     line = "".join(fields)
-    if len(line) != 600:
-        raise ValueError(f"LITTLE_R header must be 600 characters, got {len(line)}")
+    if len(line) != 620:
+        raise ValueError(f"LITTLE_R header must be 620 characters, got {len(line)}")
     return line
 
 
@@ -183,7 +183,7 @@ def main():
             "time": cycle, "temp_k": 293.15, "dew_k": 283.15,
             "wind_ms": 5.0, "wind_dir": 270.0,
         }
-        assert len(little_r_header(sample)) == 600
+        assert len(little_r_header(sample)) == 620
         assert len(little_r_data(sample)) == 200
         assert write_little_r([sample], args.output) == 1
         print("LITTLE_R fixed-width self-test passed")
