@@ -61,6 +61,33 @@ namelist = f"""&record1
  print_duplicate_time = .true.,
  print_uncomplete = .true.,
 /
+&record6
+ ptop = 5000.0,
+ base_pres = 100000.0,
+ base_temp = 300.0,
+ base_lapse = 50.0,
+ base_strat_temp = 215.0,
+ base_tropo_pres = 20000.0,
+/
+&record7
+ iproj = 1,
+ phic = 33.5,
+ xlonc = -117.2,
+ truelat1 = 30.0,
+ truelat2 = 60.0,
+ moad_cen_lat = 33.5,
+ standard_lon = -117.2,
+/
+&record8
+ idd = 1,
+ maxnes = 1,
+ nestix = 1000,
+ nestjx = 1000,
+ dis = 3.0,
+ numc = 1,
+ nesti = 1,
+ nestj = 1,
+/
 &record9
  output_ob_format = 2,
  write_metar = .true.,
