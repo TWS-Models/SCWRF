@@ -34,6 +34,12 @@ echo "== converting available radar volumes to WRFDA ob.radar"
 test -s "$RADAR_DIR/output/ob.radar" || die "Radar converter produced no ob.radar file"
 grep -q '^TOTAL NUMBER = *[1-9]' "$RADAR_DIR/output/ob.radar" || die "ob.radar contains no usable radar sites"
 
+# Conventional surface observations are opt-in until the isolated smoke test
+# confirms OBSPROC and the combined radar + conventional WRFDA analysis.
+if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
+  bash "$REPO/scripts/run_wrfda_metar.sh"
+fi
+
 WORK="$RADAR_DIR/work"
 rm -rf "$WORK"
 mkdir -p "$WORK"
@@ -43,6 +49,11 @@ cp /opt/WRFDA/var/build/da_wrfvar.exe "$WORK/da_wrfvar.exe"
 cp "$WRF_DIR/wrfinput_d01" "$WORK/fg"
 cp "$WRF_DIR/wrfbdy_d01" "$WORK/wrfbdy_d01"
 cp "$RADAR_DIR/output/ob.radar" "$WORK/ob.radar"
+if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
+  test -s "$RADAR_DIR/output/ob.ascii" || die "METAR assimilation enabled but ob.ascii is missing"
+  cp "$RADAR_DIR/output/ob.ascii" "$WORK/ob.ascii"
+  cp "$RADAR_DIR/output/obs.little_r.json" "$WORK/metar-observation-report.json"
+fi
 cp "$RADAR_DIR/input/manifest.json" "$WORK/radar-manifest.json"
 cp "$RADAR_DIR/output/ob.report.json" "$WORK/radar-observation-report.json"
 
