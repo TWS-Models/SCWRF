@@ -21,12 +21,12 @@ on:
         type: boolean
         default: false
       enable_metar_assimilation:
-        description: "Experimental: assimilate ASOS/METAR surface reports with radar (run smoke test first)"
+        description: "Assimilate ASOS/METAR surface reports with radar"
         required: false
         type: boolean
-        default: false
+        default: true
       enable_ndbc_assimilation:
-        description: "Experimental: assimilate NOAA NDBC buoy/C-MAN observations with radar (requires successful NDBC OBSPROC smoke test)"
+        description: "Experimental: assimilate NDBC buoy/C-MAN observations with radar (replaces METAR for this run)"
         required: false
         type: boolean
         default: false
@@ -61,7 +61,7 @@ jobs:
           REQUESTED_CYCLE: ${{ inputs.cycle }}
           REQUESTED_HOURS: ${{ inputs.fcst_hours }}
           SAVE_INIT: ${{ github.event_name == 'workflow_dispatch' && inputs.save_wrfda_inputs || false }}
-          ENABLE_METAR: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_metar_assimilation || false }}
+          ENABLE_METAR: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_metar_assimilation }}
           ENABLE_NDBC: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ndbc_assimilation || false }}
         run: |
           source scripts/lib.sh
@@ -143,6 +143,8 @@ jobs:
           echo "hours=$HOURS" >> "$GITHUB_OUTPUT"
           echo "matrix=[$(seq -s, 0 "$HOURS")]" >> "$GITHUB_OUTPUT"
           echo "save_init=$SAVE_INIT" >> "$GITHUB_OUTPUT"
+          # The two conventional streams cannot be combined yet; buoys win if requested.
+          [[ "$ENABLE_NDBC" != true ]] || ENABLE_METAR=false
           echo "enable_metar=$ENABLE_METAR" >> "$GITHUB_OUTPUT"
           echo "enable_ndbc=$ENABLE_NDBC" >> "$GITHUB_OUTPUT"
 

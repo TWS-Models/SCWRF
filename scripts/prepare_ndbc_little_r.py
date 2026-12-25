@@ -30,7 +30,7 @@ def header(obs):
         f20(0.0), i10(4), i10(0), i10(0), i10(1), i10(0),
         f'{"F":<10}', f'{"F":<10}', f'{"F":<10}',
         i10(int(when.timestamp())), i10(when.timetuple().tm_yday),
-        f'{when:%Y%m%d%H%M%S}'.ljust(20),
+        f'{when:%Y%m%d%H%M%S}'.rjust(20),
     ]
     # LITTLE_R header fields: SLP, reference pressure, ground temperature,
     # sea-surface temperature, surface pressure, precipitation, extrema,

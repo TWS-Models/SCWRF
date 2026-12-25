@@ -8,6 +8,14 @@ REPO=${REPO:-/work}
 WRF_DIR=${WRF_DIR:-$REPO/run/wrf}
 RADAR_DIR=${RADAR_DIR:-$REPO/run/radar}
 source "$REPO/config/domain.env"
+
+# The workflow passes true/false; manual runs may pass 1/0.
+for flag in ENABLE_METAR_ASSIMILATION ENABLE_NDBC_ASSIMILATION; do
+  case "${!flag:-0}" in
+    1|true) export "$flag=1" ;;
+    *)      export "$flag=0" ;;
+  esac
+done
 RADAR_PYTHON=/opt/radar-venv/bin/python
 [[ -x "$RADAR_PYTHON" ]] || die "Radar Python environment is missing; rebuild the WRF image."
 "$RADAR_PYTHON" -c "import radarx, xradar, xarray, netCDF4" || die "Radar Python dependencies are incomplete; rebuild the WRF image."
@@ -28,7 +36,10 @@ if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
   if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
     die "Enable either NDBC or METAR conventional assimilation, not both; combined OBSPROC stream is not validated yet."
   fi
-  bash "$REPO/scripts/run_wrfda_ndbc.sh"
+  if ! bash "$REPO/scripts/run_wrfda_ndbc.sh" || [[ ! -s "$RADAR_DIR/output/ndbc_ob.ascii" ]]; then
+    echo "::warning::No usable NDBC observations; continuing without buoy assimilation"
+    export ENABLE_NDBC_ASSIMILATION=0
+  fi
 fi
 
 echo "== downloading available NEXRAD Level II scans for $CYCLE"
@@ -53,7 +64,10 @@ grep -q '^TOTAL NUMBER = *[1-9]' "$RADAR_DIR/output/ob.radar" || die "ob.radar c
 # Conventional surface observations are opt-in until the isolated smoke test
 # confirms OBSPROC and the combined radar + conventional WRFDA analysis.
 if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
-  bash "$REPO/scripts/run_wrfda_metar.sh"
+  if ! bash "$REPO/scripts/run_wrfda_metar.sh"; then
+    echo "::warning::METAR processing failed; continuing with radar only"
+    export ENABLE_METAR_ASSIMILATION=0
+  fi
 fi
 
 WORK="$RADAR_DIR/work"
@@ -230,6 +244,16 @@ if [[ $rc -ne 0 || ! -s wrfvar_output ]]; then
   rc=$?
   [[ $rc -eq 0 ]] || tail -n 30 rsl.error.0000
 fi
+if [[ ( $rc -ne 0 || ! -s wrfvar_output ) && -s ob.ascii ]]; then
+  cp rsl.error.0000 "$RADAR_DIR/rsl.error.conventional" 2>/dev/null
+  echo "::warning::WRFDA failed with surface/buoy observations; retrying with radar velocity only"
+  rm -f ob.ascii wrfvar_output rsl.out.* rsl.error.*
+  sed -i 's/use_buoyobs = .true.,/use_buoyobs = .false.,/' namelist.input
+  export ENABLE_METAR_ASSIMILATION=0 ENABLE_NDBC_ASSIMILATION=0
+  mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
+  rc=$?
+  [[ $rc -eq 0 ]] || tail -n 30 rsl.error.0000
+fi
 set -e
 if [[ $rc -ne 0 ]]; then tail -n 100 wrfda.log || true; die "WRFDA exited with status $rc"; fi
 if [[ ! -s wrfvar_output ]]; then tail -n 100 wrfda.log || true; die "WRFDA did not create wrfvar_output"; fi
@@ -255,6 +279,12 @@ cp wrfbdy_d01 "$WRF_DIR/wrfbdy_d01"
 # copy its analysis into the original initial file instead of replacing it.
 python3 "$REPO/scripts/merge_analysis.py" wrfvar_output "$WRF_DIR/wrfinput_d01" || die "could not merge the WRFDA analysis"
 cp wrfda.log "$RADAR_DIR/wrfda.log"
+# Observation counts WRFDA actually used, by type.
+if [[ -s gts_omb_oma_01 ]]; then
+  cp gts_omb_oma_01 "$RADAR_DIR/"
+  echo "== observation types in the WRFDA analysis:"
+  grep -E '^ *(radar|metar|buoy) +[0-9]+' gts_omb_oma_01 || echo "(none listed; check gts_omb_oma_01)"
+fi
 cp rsl.out.* rsl.error.* "$RADAR_DIR/" 2>/dev/null || true
 cp wrfvar_output "$RADAR_DIR/wrfvar_output"
 if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
