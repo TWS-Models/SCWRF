@@ -75,6 +75,7 @@ COPY requirements-radar.txt /tmp/requirements-radar.txt
 RUN set -eux; \
     git clone --depth 1 --branch "v${WRF_VERSION}" https://github.com/wrf-model/WRF.git /opt/WRFDA; \
     cd /opt/WRFDA; \
+    export BUFR=1; \
     printf '34\n1\n' | ./configure wrfda > configure-wrfda.log 2>&1 || { cat configure-wrfda.log; exit 1; }; \
     grep -q 'DA_CORE=1' configure.wrf; \
     duplicate="var/da/da_minimisation/da_residual.inc"; \
