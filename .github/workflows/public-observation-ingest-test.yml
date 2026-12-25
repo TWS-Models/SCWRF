@@ -7,12 +7,18 @@ on:
       - "scripts/prepare_ndbc_little_r.py"
       - "scripts/run_wrfda_ndbc.sh"
       - "scripts/run_wrfda_radar.sh"
+      - "config/domain.env"
       - "tests/test_ingest_ndbc.py"
       - ".github/workflows/public-observation-ingest-test.yml"
   pull_request:
     paths:
       - "scripts/ingest_ndbc_obs.py"
+      - "scripts/prepare_ndbc_little_r.py"
+      - "scripts/run_wrfda_ndbc.sh"
+      - "scripts/run_wrfda_radar.sh"
+      - "config/domain.env"
       - "tests/test_ingest_ndbc.py"
+      - "tests/test_prepare_ndbc_little_r.py"
       - ".github/workflows/public-observation-ingest-test.yml"
   workflow_dispatch:
 
@@ -32,5 +38,6 @@ jobs:
           python -m pip install --disable-pip-version-check pytest
           python -m pytest -q tests/test_ingest_ndbc.py tests/test_prepare_ndbc_little_r.py
       - name: Check script syntax
-        run: python -m py_compile scripts/ingest_ndbc_obs.py scripts/prepare_ndbc_little_r.py
+        run: |
+          python -m py_compile scripts/ingest_ndbc_obs.py scripts/prepare_ndbc_little_r.py
           bash -n scripts/run_wrfda_ndbc.sh scripts/run_wrfda_radar.sh
