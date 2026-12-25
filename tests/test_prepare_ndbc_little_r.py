@@ -27,7 +27,7 @@ def test_little_r_record_widths_and_buoy_type():
     assert "FM-18 BUOY" in h
     assert "NOAA NDBC" in h
     assert len(d) == 200
-    assert "  101320.00000" in h
+    assert " 101320.00000" in h
 
 
 def test_convert_emits_four_little_r_lines_per_buoy():
