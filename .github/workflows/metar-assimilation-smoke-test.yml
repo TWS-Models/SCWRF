@@ -1,0 +1,66 @@
+name: metar-assimilation-smoke-test
+
+# Manual-only test: download ASOS reports, run LITTLE_R -> OBSPROC -> ob.ascii.
+# It does not alter or publish the live forecast.
+on:
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "UTC analysis time YYYYMMDDHH"
+        required: true
+        default: "2026122400"
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  metar-observation-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pull WRF + WRFDA image
+        env:
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/\${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "\${GH_TOKEN}" | docker login ghcr.io -u "\${GITHUB_ACTOR}" --password-stdin
+          docker pull "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Validate LITTLE_R writer
+        run: |
+          set -euo pipefail
+          mkdir -p metar-test
+          docker run --rm -v "$PWD":/work "$IMAGE" \
+            python3 /work/scripts/prepare_metar_obs.py \
+              --cycle "\${{ inputs.cycle }}" \
+              --output /work/metar-test/self-test.little_r --self-test
+          test -s metar-test/self-test.little_r
+          awk 'length($0) != 620 { print "bad header length at line " NR ": " length($0); exit 1 }' \
+            <(sed -n '1p' metar-test/self-test.little_r)
+
+      - name: Run live ASOS download and official WRFDA OBSPROC
+        env:
+          CYCLE: \${{ inputs.cycle }}
+          RADAR_DIR: /work/metar-test/radar
+        run: |
+          set -euo pipefail
+          docker run --rm --ulimit stack=-1:-1 \
+            -v "$PWD":/work -e CYCLE -e RADAR_DIR \
+            "$IMAGE" bash /work/scripts/run_wrfda_metar.sh
+          test -s metar-test/radar/output/obs.little_r
+          test -s metar-test/radar/output/ob.ascii
+          test -s metar-test/radar/output/obsproc.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: metar-observation-test-\${{ inputs.cycle }}
+          path: metar-test/
+          if-no-files-found: warn
+          retention-days: 14
