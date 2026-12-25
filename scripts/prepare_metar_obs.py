@@ -70,16 +70,20 @@ def parse_reports(cycle: dt.datetime, rows):
         lat, lon = number(row, "lat"), number(row, "lon")
         temp_f, dew_f = number(row, "tmpf"), number(row, "dwpf")
         speed_kt, direction = number(row, "sknt"), number(row, "drct")
-        if None in (lat, lon, temp_f, dew_f, speed_kt, direction):
+        if None in (lat, lon, temp_f):
             continue
         if not (south <= lat <= north and west <= lon <= east):
             continue
         if not (-80 <= temp_f <= 140 and -100 <= dew_f <= 100):
             continue
-        if dew_f > temp_f + 3 or not (0 <= speed_kt <= 120):
+        if dew_f is not None and (dew_f > temp_f + 3 or not (-100 <= dew_f <= 100)):
             continue
-        if not (0 <= direction <= 360):
+        if speed_kt is not None and not (0 <= speed_kt <= 120):
             continue
+        if direction is not None and not (0 <= direction <= 360):
+            continue
+        if speed_kt is None or direction is None:
+            speed_kt, direction = None, None
         try:
             when = dt.datetime.strptime(row["valid"], "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
         except (KeyError, ValueError):
@@ -97,8 +101,10 @@ def parse_reports(cycle: dt.datetime, rows):
         report = {
             "station": station, "lat": lat, "lon": lon, "elev_m": elev_m,
             "time": when, "temp_k": (temp_f-32.0)*5.0/9.0+273.15,
-            "dew_k": (dew_f-32.0)*5.0/9.0+273.15,
-            "wind_ms": speed_kt*0.514444, "wind_dir": direction % 360.0,
+            "dew_k": (dew_f-32.0)*5.0/9.0+273.15 if dew_f is not None else MISSING,
+            "wind_ms": speed_kt*0.514444 if speed_kt is not None else MISSING,
+            "wind_dir": direction % 360.0 if direction is not None else MISSING,
+            "valid_fields": 2 + (dew_f is not None) + (speed_kt is not None),
         }
         previous = reports.get(station)
         if previous is None or abs((when-cycle).total_seconds()) < abs((previous["time"]-cycle).total_seconds()):
@@ -126,7 +132,7 @@ def little_r_header(report):
         f'{report["station"]:<40.40}', f'{report["station"]:<40.40}',
         f'{"FM-15 METAR":<40.40}', f'{"IEM ASOS":<40.40}',
         f20(report["elev_m"]),
-        i10(4), i10(0), i10(0), i10(1), i10(0),
+        i10(report["valid_fields"]), i10(0), i10(0), i10(1), i10(0),
         f'{"F":<10}', f'{"F":<10}', f'{"F":<10}',
         i10(int(when.timestamp())), i10(when.timetuple().tm_yday),
         f'{when:%Y%m%d%H%M%S}'.ljust(20),
@@ -181,7 +187,7 @@ def main():
         sample = {
             "station": "TEST", "lat": 33.0, "lon": -117.0, "elev_m": 100.0,
             "time": cycle, "temp_k": 293.15, "dew_k": 283.15,
-            "wind_ms": 5.0, "wind_dir": 270.0,
+            "wind_ms": 5.0, "wind_dir": 270.0, "valid_fields": 5,
         }
         assert len(little_r_header(sample)) == 620
         assert len(little_r_data(sample)) == 200
