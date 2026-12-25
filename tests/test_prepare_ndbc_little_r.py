@@ -27,9 +27,9 @@ def test_little_r_record_widths_and_buoy_type():
     assert "FM-18 BUOY" in h
     assert "NOAA NDBC" in h
     # OBSPROC uses the Unix time and Julian day fields for time-window filtering.
-    assert int(h[270:280]) == 1798135200
-    assert int(h[280:290]) == 358
-    assert h[300:320].strip() == "20261224180000"
+    assert int(h[300:310]) == 1798135200
+    assert int(h[310:320]) == 358
+    assert h[320:340].strip() == "20261224180000"
     assert len(d) == 200
     assert " 101320.00000" in h
 
