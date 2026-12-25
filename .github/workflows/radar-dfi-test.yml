@@ -1,0 +1,84 @@
+# Experimental MRMS radar DFI: builds its own WRF image, runs a short forecast on
+# real data and publishes nothing. The operational image and site are untouched.
+name: radar-dfi-test
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/radar-dfi-test.yml"
+      - "Dockerfile"
+      - "scripts/mrms_3d.py"
+      - "scripts/mrms_heating.py"
+      - "scripts/radar_dfi_namelist.py"
+  workflow_dispatch:
+    inputs:
+      cycle:
+        description: "HRRR cycle YYYYMMDDHH (blank = newest)"
+        required: false
+        default: ""
+      fcst_hours:
+        description: "Forecast hours"
+        required: false
+        default: "1"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build WRF with radar DFI
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: wrf:radardfi
+          build-args: DFI_RADAR=1
+          cache-from: type=gha,scope=radardfi
+          cache-to: type=gha,scope=radardfi,mode=max
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Get the 3-D MRMS mosaic
+        env:
+          REQUESTED: ${{ inputs.cycle }}
+        run: |
+          pip install -q numpy pygrib
+          source scripts/lib.sh
+          CYCLE=${REQUESTED:-$(pick_cycle)}
+          echo "CYCLE=$CYCLE" >> "$GITHUB_ENV"
+          python3 scripts/mrms_3d.py "$CYCLE" mrms3d.npz
+
+      - name: Run forecast with radar DFI
+        env:
+          FCST_HOURS: ${{ inputs.fcst_hours || '1' }}
+        run: |
+          docker run --rm --ulimit stack=-1:-1 -v "$PWD":/work \
+            -e CYCLE -e FCST_HOURS -e NP=4 -e STAGE=all -e RADAR_DFI=1 \
+            wrf:radardfi bash /work/scripts/run_cycle.sh
+
+      - name: Fix ownership of outputs
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" out || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: radar-dfi-${{ github.run_number }}
+          path: out
+          retention-days: 7
+          if-no-files-found: ignore

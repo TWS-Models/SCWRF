@@ -35,6 +35,15 @@ for dim in "WEST-EAST $E_WE" "SOUTH-NORTH $E_SN"; do
 done
 [[ $FCST_HOURS =~ ^[0-9]+$ ]] || die "FCST_HOURS must be an integer, got '$FCST_HOURS'"
 
+# Experimental: MRMS reflectivity as latent heating during a digital filter.
+export RADAR_DFI=${RADAR_DFI:-0}
+MRMS3D=${MRMS3D:-$REPO/mrms3d.npz}
+if [[ $RADAR_DFI == 1 && ${STAGE:-all} != wps ]]; then
+  # A normal WRF build would run the filter and silently ignore the heating.
+  [[ -f /opt/WRF/RADAR_DFI ]] || die "RADAR_DFI=1 needs an image built with DFI_RADAR=1"
+  [[ -s $MRMS3D ]] || die "RADAR_DFI=1 but $MRMS3D is missing (run scripts/mrms_3d.py)"
+fi
+
 rm -rf "$RUN" "$OUT"
 mkdir -p "$RUN/wps" "$RUN/wrf" "$OUT/logs"
 
@@ -136,6 +145,7 @@ START_DAY=$(date -u -d "@$CYC_EPOCH" +%-d);  START_HOUR=$(date -u -d "@$CYC_EPOC
 END_YEAR=$(date -u -d "@$END_EPOCH" +%Y);    END_MONTH=$(date -u -d "@$END_EPOCH" +%-m)
 END_DAY=$(date -u -d "@$END_EPOCH" +%-d);    END_HOUR=$(date -u -d "@$END_EPOCH" +%-H)
 render "$REPO/config/namelist.input.template" namelist.input
+[[ $RADAR_DFI != 1 ]] || python3 "$REPO/scripts/radar_dfi_namelist.py" namelist.input "$CYCLE" "${DFI_WINDOW_MINUTES:-20}"
 
 echo "== real.exe"
 mpirun -np 1 ./real.exe > real.log 2>&1 || true
@@ -149,6 +159,11 @@ python3 "$REPO/scripts/check_aerosols.py" wrfinput_d01 wrfbdy_d01 || die "HRRR a
 # unadjusted HRRR analysis if radar data or WRFDA processing is unavailable.
 echo "== mandatory NEXRAD / WRFDA radial-velocity assimilation"
 bash "$REPO/scripts/run_wrfda_radar.sh"
+
+# After WRFDA, so that merging the analysis cannot overwrite the heating.
+if [[ $RADAR_DFI == 1 ]]; then
+  python3 "$REPO/scripts/mrms_heating.py" wrfinput_d01 "$MRMS3D" "$CYCLE" || die "could not add MRMS heating"
+fi
 
 # Optional historical WRFDA handoff. Disabled for scheduled/normal forecasts.
 # Preserve the exact initial and boundary conditions produced by real.exe before

@@ -4,6 +4,8 @@ FROM ubuntu:22.04
 ARG WRF_VERSION=4.7.1
 ARG WPS_VERSION=4.7.0
 ARG BUILD_JOBS=4
+# 1 = compile WRF with radar heating in the digital filter (experimental image).
+ARG DFI_RADAR=0
 
 ENV DEBIAN_FRONTEND=noninteractive TZ=UTC
 
@@ -50,11 +52,13 @@ RUN set -eux; \
       | tar -xz --strip-components=1 -C /opt/WRF; \
     cd /opt/WRF; \
     python3 /tmp/patch_wrf.py /opt/WRF; \
+    if [ "$DFI_RADAR" = 1 ]; then export WRF_DFI_RADAR=1; fi; \
     printf '34\n1\n' | ./configure > configure.log 2>&1 || { cat configure.log; exit 1; }; \
     grep -Eq '^DMPARALLEL[[:space:]]*=[[:space:]]*1' configure.wrf; \
     grep -Eq '^SFC[[:space:]]*=[[:space:]]*gfortran' configure.wrf; \
     ./compile em_real > compile.log 2>&1 || { tail -n 180 compile.log; exit 1; }; \
     test -x main/wrf.exe -a -x main/real.exe || { tail -n 80 compile.log; exit 1; }; \
+    if [ "$DFI_RADAR" = 1 ]; then grep -q 'DWRF_DFI_RADAR=1' configure.wrf; touch /opt/WRF/RADAR_DFI; unset WRF_DFI_RADAR; fi; \
     git clone --depth 1 --branch "v${WPS_VERSION}" https://github.com/wrf-model/WPS.git /opt/WPS; \
     cd /opt/WPS; \
     printf '1\n' | ./configure --build-grib2-libs > configure.log 2>&1 || { cat configure.log; exit 1; }; \
