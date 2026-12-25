@@ -22,13 +22,14 @@ cp /opt/WRFDA/var/obsproc/obserr.txt "$WORK/obserr.txt"
 cp /opt/WRFDA/var/obsproc/msfc.tbl "$WORK/msfc.tbl"
 cp /opt/WRFDA/var/obsproc/obsproc.exe "$WORK/obsproc.exe"
 cp "$OUT/obs.little_r" "$WORK/obs.little_r"
-python3 - "$WORK/namelist.obsproc" "$CYCLE" <<'PY'
+python3 - "$WORK/namelist.obsproc" "$CYCLE" "${METAR_WINDOW_MINUTES:-20}" <<'PY'
 import datetime as dt
 import sys
-path, text = sys.argv[1:]
+path, text, window = sys.argv[1:]
 cycle = dt.datetime.strptime(text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
+window = int(window)
 stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S")
-start, end = cycle-dt.timedelta(minutes=20), cycle+dt.timedelta(minutes=20)
+start, end = cycle-dt.timedelta(minutes=window), cycle+dt.timedelta(minutes=window)
 namelist = f"""&record1
  obs_gts_filename = 'obs.little_r',
  obs_err_filename = 'obserr.txt',
