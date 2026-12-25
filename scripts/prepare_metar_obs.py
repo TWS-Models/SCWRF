@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Fetch quality-controlled ASOS/METAR surface reports and write WRFDA LITTLE_R.
+
+The output is deliberately a conventional-observation input only. It does not
+edit the live forecast or radar observations. OBSPROC converts LITTLE_R to
+WRFDA's ob.ascii format.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import io
+import json
+import math
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+UTC = dt.timezone.utc
+IEM = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py"
+NETWORKS = ("CA_ASOS", "AZ_ASOS", "NV_ASOS")
+MISSING = -888888.0
+# Broad envelope around the current SoCal domain; OBSPROC/WRFDA does final
+# grid filtering. This avoids pulling every station in each state network.
+BOUNDS = (31.3, 36.0, -120.3, -115.2)  # south, north, west, east
+
+
+def stamp(value: dt.datetime) -> str:
+    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def fetch_network(network: str, cycle: dt.datetime, window_minutes: int):
+    params = [
+        ("station", ""), ("data", "tmpf"), ("data", "dwpf"),
+        ("data", "sknt"), ("data", "drct"), ("data", "mslp"),
+        ("year1", (cycle-dt.timedelta(minutes=window_minutes)).strftime("%Y")),
+        ("month1", (cycle-dt.timedelta(minutes=window_minutes)).strftime("%m")),
+        ("day1", (cycle-dt.timedelta(minutes=window_minutes)).strftime("%d")),
+        ("hour1", (cycle-dt.timedelta(minutes=window_minutes)).strftime("%H")),
+        ("minute1", (cycle-dt.timedelta(minutes=window_minutes)).strftime("%M")),
+        ("year2", (cycle+dt.timedelta(minutes=window_minutes)).strftime("%Y")),
+        ("month2", (cycle+dt.timedelta(minutes=window_minutes)).strftime("%m")),
+        ("day2", (cycle+dt.timedelta(minutes=window_minutes)).strftime("%d")),
+        ("hour2", (cycle+dt.timedelta(minutes=window_minutes)).strftime("%H")),
+        ("minute2", (cycle+dt.timedelta(minutes=window_minutes)).strftime("%M")),
+        ("tz", "UTC"), ("format", "onlycomma"), ("latlon", "yes"),
+        ("elev", "yes"), ("missing", "empty"), ("trace", "T"),
+        ("network", network),
+    ]
+    url = IEM + "?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"User-Agent": "SCWRF-METAR-DA/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as response:
+        text = response.read().decode("utf-8", errors="replace")
+    return list(csv.DictReader(io.StringIO(text)))
+
+
+def number(row, key):
+    try:
+        value = float(row.get(key, ""))
+        return value if math.isfinite(value) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_reports(cycle: dt.datetime, rows):
+    reports = {}
+    south, north, west, east = BOUNDS
+    for row in rows:
+        lat, lon = number(row, "lat"), number(row, "lon")
+        temp_f, dew_f = number(row, "tmpf"), number(row, "dwpf")
+        speed_kt, direction = number(row, "sknt"), number(row, "drct")
+        if None in (lat, lon, temp_f, dew_f, speed_kt, direction):
+            continue
+        if not (south <= lat <= north and west <= lon <= east):
+            continue
+        if not (-80 <= temp_f <= 140 and -100 <= dew_f <= 100):
+            continue
+        if dew_f > temp_f + 3 or not (0 <= speed_kt <= 120):
+            continue
+        if not (0 <= direction <= 360):
+            continue
+        try:
+            when = dt.datetime.strptime(row["valid"], "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+        except (KeyError, ValueError):
+            continue
+        if abs((when-cycle).total_seconds()) > 20*60:
+            continue
+        station = (row.get("station") or "").strip().upper()
+        if not station:
+            continue
+        # IEM station elevation metadata is in feet.
+        elev_ft = number(row, "elevation")
+        elev_m = elev_ft * 0.3048 if elev_ft is not None else 0.0
+        if not (-500 <= elev_m <= 5000):
+            continue
+        report = {
+            "station": station, "lat": lat, "lon": lon, "elev_m": elev_m,
+            "time": when, "temp_k": (temp_f-32.0)*5.0/9.0+273.15,
+            "dew_k": (dew_f-32.0)*5.0/9.0+273.15,
+            "wind_ms": speed_kt*0.514444, "wind_dir": direction % 360.0,
+        }
+        previous = reports.get(station)
+        if previous is None or abs((when-cycle).total_seconds()) < abs((previous["time"]-cycle).total_seconds()):
+            reports[station] = report
+    return sorted(reports.values(), key=lambda r: r["station"])
+
+
+def f20(value):
+    return f"{value:20.5f}"
+
+
+def i10(value):
+    return f"{value:10d}"
+
+
+def f13(value):
+    return f"{value:13.5f}"
+
+
+def little_r_header(report):
+    when = report["time"]
+    # LITTLE_R uses fixed-width fields; do not insert separators.
+    fields = [
+        f20(report["lat"]), f20(report["lon"]),
+        f'{report["station"]:<40.40}', f'{report["station"]:<40.40}',
+        f'{"FM-15 METAR":<40.40}', f'{"IEM ASOS":<40.40}',
+        f20(report["elev_m"]),
+        i10(4), i10(0), i10(0), i10(1), i10(0),
+        f'{"F":<10}', f'{"F":<10}', f'{"F":<10}',
+        i10(int(when.timestamp())), i10(when.timetuple().tm_yday),
+        f'{when:%Y%m%d%H%M%S}'.ljust(20),
+    ]
+    # SLP, reference pressure, ground temp, SST, PSFC, precip, max/min/night
+    # temperatures, 3/24-h pressure tendency, cloud, ceiling, PW.
+    for _ in range(14):
+        fields.extend((f13(MISSING), i10(-88)))
+    line = "".join(fields)
+    if len(line) != 600:
+        raise ValueError(f"LITTLE_R header must be 600 characters, got {len(line)}")
+    return line
+
+
+def little_r_data(report):
+    # Pressure is absent; station height plus temperature is sufficient for
+    # a single-level METAR report. Wind is meteorological FROM direction.
+    values = [
+        MISSING, report["elev_m"], report["temp_k"], report["dew_k"],
+        report["wind_ms"], report["wind_dir"], MISSING, MISSING,
+        MISSING, MISSING,
+    ]
+    line = "".join(f13(v) + i10(0 if v != MISSING else -88) for v in values)
+    return line
+
+
+def write_little_r(reports, path: Path):
+    lines = []
+    for report in reports:
+        lines.append(little_r_header(report))
+        lines.append(little_r_data(report))
+        # End-of-report record: pressure and height use the -777777 flag.
+        ending = [-777777.0, -777777.0] + [MISSING]*8
+        lines.append("".join(f13(v) + i10(-88 if v == MISSING else 0) for v in ending))
+        lines.append(f"{4:7d}{0:7d}{0:7d}")
+    path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="ascii")
+    return len(lines)//4
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cycle", required=True, help="analysis time YYYYMMDDHH UTC")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--window-minutes", type=int, default=20)
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    cycle = dt.datetime.strptime(args.cycle, "%Y%m%d%H").replace(tzinfo=UTC)
+    if args.window_minutes < 1 or args.window_minutes > 60:
+        parser.error("--window-minutes must be 1..60")
+
+    if args.self_test:
+        sample = {
+            "station": "TEST", "lat": 33.0, "lon": -117.0, "elev_m": 100.0,
+            "time": cycle, "temp_k": 293.15, "dew_k": 283.15,
+            "wind_ms": 5.0, "wind_dir": 270.0,
+        }
+        assert len(little_r_header(sample)) == 600
+        assert len(little_r_data(sample)) == 200
+        assert write_little_r([sample], args.output) == 1
+        print("LITTLE_R fixed-width self-test passed")
+        return
+
+    rows = []
+    for network in NETWORKS:
+        try:
+            got = fetch_network(network, cycle, args.window_minutes)
+            print(f"{network}: downloaded {len(got)} reports")
+            rows.extend(got)
+        except Exception as exc:
+            print(f"::warning::{network} download failed: {exc}")
+    reports = parse_reports(cycle, rows)
+    if not reports:
+        raise SystemExit("No valid in-domain METAR reports found; not creating empty input")
+    count = write_little_r(reports, args.output)
+    summary = {
+        "cycle": args.cycle, "source": "Iowa Environmental Mesonet ASOS",
+        "networks": list(NETWORKS), "window_minutes": args.window_minutes,
+        "report_count": count, "stations": [r["station"] for r in reports],
+        "bounds": {"south": BOUNDS[0], "north": BOUNDS[1], "west": BOUNDS[2], "east": BOUNDS[3]},
+        "units": {"temperature": "K", "dewpoint": "K", "wind_speed": "m/s", "height": "m"},
+    }
+    args.output.with_suffix(".json").write_text(json.dumps(summary, indent=2)+"\n")
+    print(f"Wrote {count} quality-controlled METAR reports to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
