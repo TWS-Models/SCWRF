@@ -60,7 +60,7 @@ add_soil() {
     start=${r%-*}
     end=${r#*-}
     expected=""
-    [[ "$end" == "$r" ]] || expected=$((end - start + 1))
+    [[ -z "$end" ]] || expected=$((end - start + 1))
     actual=0
     for attempt in 1 2 3 4 5; do
       rm -f "$part"
