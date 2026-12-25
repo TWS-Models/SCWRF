@@ -15,6 +15,15 @@ RADAR_PYTHON=/opt/radar-venv/bin/python
 mkdir -p "$RADAR_DIR/input" "$RADAR_DIR/output" "$RADAR_DIR/work"
 cd "$RADAR_DIR"
 
+# Public buoy observations are ingested and QC'd independently of MADIS.
+# They are staged as normalized JSONL until the WRFDA conventional-observation
+# converter is validated; never label downloaded buoy data as assimilated.
+echo "== ingesting public NOAA NDBC buoy/C-MAN observations"
+python3 "$REPO/scripts/ingest_ndbc_obs.py" \
+  --cycle "$CYCLE" --output-dir "$RADAR_DIR/output" \
+  --window-minutes "${NDBC_WINDOW_MINUTES:-60}" \
+  --bounds 31.5 36.5 -122.0 -113.5 || echo "::warning::NDBC ingestion failed; continuing with radar analysis"
+
 echo "== downloading available NEXRAD Level II scans for $CYCLE"
 set +e
 "$RADAR_PYTHON" "$REPO/scripts/download_radar.py" --cycle "$CYCLE" --out "$RADAR_DIR/input"
