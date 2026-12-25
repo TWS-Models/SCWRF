@@ -1,0 +1,79 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SCWRF live forecast</title>
+<style>
+  body{font:15px/1.45 system-ui,sans-serif;max-width:1000px;margin:0 auto;padding:14px;color-scheme:light dark}
+  progress{width:100%;height:18px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  input[type=range]{width:100%}
+  img{width:100%;height:auto}
+  a{overflow-wrap:anywhere}
+  #downloads li{margin:5px 0}
+</style>
+<h1>SCWRF live forecast</h1>
+<p id="status">Connecting to live forecast…</p>
+<progress id="bar" max="100" value="0"></progress>
+<div class="row">
+  <label>Quick-look layer
+    <select id="var">
+      <option value="t2">2 m temperature</option><option value="wind">10 m wind</option>
+      <option value="precip">Precipitation</option><option value="refl">Reflectivity</option>
+    </select>
+  </label>
+  <span id="lab"></span>
+</div>
+<input type="range" id="hr" min="0" max="0" value="0">
+<img id="img" alt="SCWRF forecast quick-look" hidden>
+<p><a href="map/?live">Open the interactive Southern California map</a> · <a href="forecast.html">Last completed forecast quick-look</a></p>
+<h2>Hourly NetCDF data</h2>
+<p>Compressed model-grid files include latitude/longitude, 2 m temperature and dew point, earth-relative 10 m wind, surface pressure, accumulated precipitation, and available reflectivity and storm diagnostics.</p>
+<p><a id="manifest" href="#">Open NetCDF manifest</a></p>
+<p>Surface observations: <a id="obsgeo" href="#">GeoJSON</a> · <a id="metarcsv" href="#">METAR CSV</a> · <a id="buoycsv" href="#">Buoy CSV</a> · <a id="obsreport" href="#">Download status/report</a></p>
+<ul id="downloads"><li>Waiting for the first forecast output…</li></ul>
+<script>
+const BASE = 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/';
+const $ = id => document.getElementById(id);
+let S = null;
+function show() {
+  if (!S || !S.frames) { $('img').hidden = true; $('lab').textContent = 'No forecast frames yet'; return; }
+  const f = String($('hr').value).padStart(2, '0');
+  $('img').src = BASE + $('var').value + '_f' + f + '.png?v=' + S.updated;
+  $('img').hidden = false;
+  $('lab').textContent = 'Forecast hour +' + Number(f);
+}
+async function refresh() {
+  try {
+    const r = await fetch(BASE + 'status.json?t=' + Date.now(), {cache: 'no-store'});
+    if (!r.ok) throw new Error('status unavailable');
+    S = await r.json();
+    $('status').textContent = 'Run #' + S.run + ': ' + S.stage + ', ' + S.percent + '% · ' +
+      (S.netcdf_files || 0) + ' hourly NetCDF files published · updated ' +
+      new Date(S.updated * 1000).toLocaleTimeString();
+    $('bar').value = S.percent;
+    $('hr').max = Math.max(S.frames - 1, 0);
+    show();
+    $('manifest').href = BASE + 'netcdf/manifest.json';
+    $('obsgeo').href = BASE + 'observations/observations.geojson';
+    $('metarcsv').href = BASE + 'observations/metar.csv';
+    $('buoycsv').href = BASE + 'observations/buoys.csv';
+    $('obsreport').href = BASE + 'observations/report.json';
+    const m = await fetch(BASE + 'netcdf/manifest.json?t=' + Date.now(), {cache: 'no-store'});
+    if (m.ok) {
+      const data = await m.json();
+      $('downloads').replaceChildren();
+      data.files.forEach(item => {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = BASE + 'netcdf/' + encodeURIComponent(item.file);
+        a.textContent = 'Forecast +' + String(item.hour).padStart(3, '0') + ' · ' + item.valid_time_utc + ' · ' + item.file;
+        li.append(a); $('downloads').append(li);
+      });
+      if (!data.files.length) $('downloads').textContent = 'No hourly files published yet.';
+    }
+  } catch { $('status').textContent = 'Live feed is temporarily unavailable; retrying…'; }
+}
+$('var').onchange = $('hr').oninput = show;
+refresh();
+setInterval(refresh, 60000);
+</script>
