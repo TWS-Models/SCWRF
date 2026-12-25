@@ -42,6 +42,11 @@ on:
         required: false
         type: boolean
         default: false
+      enable_satellite_amv_assimilation:
+        description: "Assimilate NCEP GDAS satellite atmospheric motion vectors (AMVs) with radar"
+        required: false
+        type: boolean
+        default: true
 
 # Never run two cycles at once; a late run waits for the previous one.
 concurrency:
@@ -63,6 +68,7 @@ jobs:
       save_init: ${{ steps.p.outputs.save_init }}
       enable_metar: ${{ steps.p.outputs.enable_metar }}
       enable_ndbc: ${{ steps.p.outputs.enable_ndbc }}
+      enable_satellite_amv: ${{ steps.p.outputs.enable_satellite_amv }}
     steps:
       - uses: actions/checkout@v4
 
@@ -75,6 +81,7 @@ jobs:
           SAVE_INIT: ${{ github.event_name == 'workflow_dispatch' && inputs.save_wrfda_inputs || false }}
           ENABLE_METAR: ${{ github.event_name != 'workflow_dispatch' || inputs.enable_metar_assimilation }}
           ENABLE_NDBC: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_ndbc_assimilation || false }}
+          ENABLE_SATELLITE_AMV: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_satellite_amv_assimilation || false }}
         run: |
           source scripts/lib.sh
           source config/domain.env
@@ -155,10 +162,17 @@ jobs:
           echo "hours=$HOURS" >> "$GITHUB_OUTPUT"
           echo "matrix=[$(seq -s, 0 "$HOURS")]" >> "$GITHUB_OUTPUT"
           echo "save_init=$SAVE_INIT" >> "$GITHUB_OUTPUT"
-          # The two conventional streams cannot be combined yet; buoys win if requested.
-          [[ "$ENABLE_NDBC" != true ]] || ENABLE_METAR=false
+          # PREPBUFR satellite mode contains conventional observations and is read
+          # through WRFDA's BUFR path, so it replaces the separate LITTLE_R streams.
+          if [[ "$ENABLE_SATELLITE_AMV" == true ]]; then
+            ENABLE_METAR=false
+            ENABLE_NDBC=false
+          else
+            [[ "$ENABLE_NDBC" != true ]] || ENABLE_METAR=false
+          fi
           echo "enable_metar=$ENABLE_METAR" >> "$GITHUB_OUTPUT"
           echo "enable_ndbc=$ENABLE_NDBC" >> "$GITHUB_OUTPUT"
+          echo "enable_satellite_amv=$ENABLE_SATELLITE_AMV" >> "$GITHUB_OUTPUT"
 
   wps:
     needs: plan
@@ -263,12 +277,13 @@ jobs:
           SAVE_WRFDA_INPUTS: ${{ needs.plan.outputs.save_init }}
           ENABLE_METAR_ASSIMILATION: ${{ needs.plan.outputs.enable_metar }}
           ENABLE_NDBC_ASSIMILATION: ${{ needs.plan.outputs.enable_ndbc }}
+          ENABLE_SATELLITE_AMV_ASSIMILATION: ${{ needs.plan.outputs.enable_satellite_amv }}
         run: |
           bash scripts/publish_live.sh & publisher=$!
           rc=0
           docker run --rm --ulimit stack=-1:-1 \
             -v "$PWD":/work \
-            -e CYCLE -e FCST_HOURS -e NP -e URBAN -e E_VERT -e DZBOT -e SAVE_WRFDA_INPUTS -e ENABLE_METAR_ASSIMILATION -e ENABLE_NDBC_ASSIMILATION -e STAGE=model -e SKIP_TILES=1 \
+            -e CYCLE -e FCST_HOURS -e NP -e URBAN -e E_VERT -e DZBOT -e SAVE_WRFDA_INPUTS -e ENABLE_METAR_ASSIMILATION -e ENABLE_NDBC_ASSIMILATION -e ENABLE_SATELLITE_AMV_ASSIMILATION -e STAGE=model -e SKIP_TILES=1 \
             "$IMAGE" bash /work/scripts/run_cycle.sh || rc=$?
           echo "$rc" > /tmp/wrf_exit
           wait "$publisher" || true
