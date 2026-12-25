@@ -7,6 +7,8 @@ REPO=${REPO:-/work}
 RADAR_DIR=${RADAR_DIR:-$REPO/run/radar}
 OUT="$RADAR_DIR/output"
 WORK="$RADAR_DIR/metar-work"
+# Use the exact operational WRF grid, not a guessed placeholder domain.
+source "$REPO/config/domain.env"
 mkdir -p "$OUT"
 rm -rf "$WORK"
 mkdir -p "$WORK"
@@ -22,10 +24,10 @@ cp /opt/WRFDA/var/obsproc/obserr.txt "$WORK/obserr.txt"
 cp /opt/WRFDA/var/obsproc/msfc.tbl "$WORK/msfc.tbl"
 cp /opt/WRFDA/var/obsproc/obsproc.exe "$WORK/obsproc.exe"
 cp "$OUT/obs.little_r" "$WORK/obs.little_r"
-python3 - "$WORK/namelist.obsproc" "$CYCLE" "${METAR_WINDOW_MINUTES:-20}" <<'PY'
+python3 - "$WORK/namelist.obsproc" "$CYCLE" "${METAR_WINDOW_MINUTES:-20}" "$REF_LAT" "$REF_LON" "$TRUELAT1" "$TRUELAT2" "$E_SN" "$E_WE" "$DX" <<'PY'
 import datetime as dt
 import sys
-path, text, window = sys.argv[1:]
+path, text, window, ref_lat, ref_lon, true1, true2, e_sn, e_we, dx = sys.argv[1:]
 cycle = dt.datetime.strptime(text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
 window = int(window)
 stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S")
@@ -71,19 +73,19 @@ namelist = f"""&record1
 /
 &record7
  iproj = 1,
- phic = 33.5,
- xlonc = -117.2,
- truelat1 = 30.0,
- truelat2 = 60.0,
- moad_cen_lat = 33.5,
- standard_lon = -117.2,
+ phic = {float(ref_lat)},
+ xlonc = {float(ref_lon)},
+ truelat1 = {float(true1)},
+ truelat2 = {float(true2)},
+ moad_cen_lat = {float(ref_lat)},
+ standard_lon = {float(ref_lon)},
 /
 &record8
  idd = 1,
  maxnes = 1,
- nestix = 1000,
- nestjx = 1000,
- dis = 3.0,
+ nestix = {int(e_sn)},
+ nestjx = {int(e_we)},
+ dis = {float(dx) / 1000.0},
  numc = 1,
  nesti = 1,
  nestj = 1,
@@ -91,6 +93,9 @@ namelist = f"""&record1
 &record9
  output_ob_format = 2,
  write_metar = .true.,
+/
+&record10
+ wind_sd = .false.,
 /
 """
 open(path, "w").write(namelist)
