@@ -53,7 +53,7 @@ add_soil() {
     $4=="TSOIL" || $4=="SOILW" {start=$2; want=1}
     END {if (want) print start "-"}' <<< "$idx")
   [[ $(wc -w <<< "$ranges") -eq 18 ]] || die "expected 18 soil records in $url"
-  part="${3}.soil.part.$"
+  part="$3.soil.part.$"
   rm -f "$part"
   for r in $ranges; do
     start=${r%-*}
