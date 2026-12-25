@@ -64,7 +64,7 @@ def number(row, key):
         return None
 
 
-def parse_reports(cycle: dt.datetime, rows):
+def parse_reports(cycle: dt.datetime, rows, window_minutes: int = 20):
     reports = {}
     south, north, west, east = BOUNDS
     for row in rows:
@@ -89,7 +89,7 @@ def parse_reports(cycle: dt.datetime, rows):
             when = dt.datetime.strptime(row["valid"], "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
         except (KeyError, ValueError):
             continue
-        if abs((when-cycle).total_seconds()) > 20*60:
+        if abs((when-cycle).total_seconds()) > window_minutes*60:
             continue
         station = (row.get("station") or "").strip().upper()
         if not station:
