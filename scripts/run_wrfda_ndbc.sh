@@ -110,9 +110,18 @@ open(path, "w").write(namelist)
 PY
 cd "$WORK"
 ulimit -s unlimited || true
-./obsproc.exe > obsproc.log 2>&1 || { tail -n 100 obsproc.log; exit 1; }
+./obsproc.exe > obsproc.log 2>&1
+obsproc_rc=$?
+# Preserve diagnostics even when OBSPROC rejects every report. This is
+# essential for diagnosing projection/domain failures in CI.
+cp obsproc.log "$OUT/ndbc_obsproc.log" 2>/dev/null || true
+cp obs_gts_read.diag "$OUT/ndbc_obs_gts_read.diag" 2>/dev/null || true
+cp namelist.obsproc "$OUT/ndbc_namelist.obsproc" 2>/dev/null || true
+cp obs.little_r "$OUT/ndbc_obs.little_r" 2>/dev/null || true
+if [[ $obsproc_rc -ne 0 ]]; then
+  tail -n 100 obsproc.log
+  exit "$obsproc_rc"
+fi
 test -s ob.ascii || { tail -n 100 obsproc.log; echo "OBSPROC did not create ob.ascii"; exit 1; }
 cp ob.ascii "$OUT/ndbc_ob.ascii"
-cp obsproc.log "$OUT/ndbc_obsproc.log"
-cp obs_gts_read.diag "$OUT/ndbc_obs_gts_read.diag" 2>/dev/null || true
 echo "== NDBC OBSPROC output: $(wc -l < "$OUT/ndbc_ob.ascii") lines"
