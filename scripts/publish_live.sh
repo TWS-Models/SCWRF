@@ -30,6 +30,10 @@ while true; do
     fi
     if (( ${#files[@]} > done_frames )); then
       cycle=$(date -u -d "${files[0]:11:10} ${files[0]:22:2}:00" +%Y%m%d%H)
+      if [[ ! -s live_out/observations/report.json ]] || ! grep -q "\"cycle\": \"$cycle\"" live_out/observations/report.json; then
+        docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -v "$PWD":/work "$IMAGE" \
+          python3 /work/scripts/export_surface_observations.py --cycle "$cycle" --output-dir /work/live_out/observations --window-minutes 90 || echo "surface observation export failed"
+      fi
       docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/plot.py fcst --cycle "$cycle" \
         --outdir /work/live_out --wrfout "${files[@]/#//work/run/wrf/}" || echo "plot generation failed"
@@ -49,7 +53,8 @@ while true; do
   cp live_out/index.html /tmp/pub/forecast.html 2>/dev/null || true
   cp web/live.html /tmp/pub/index.html 2>/dev/null || true
   cp web/live.html /tmp/pub/live.html 2>/dev/null || true
-  mkdir -p /tmp/pub/map /tmp/pub/netcdf
+  mkdir -p /tmp/pub/map /tmp/pub/netcdf /tmp/pub/observations
+  cp live_out/observations/* /tmp/pub/observations/ 2>/dev/null || true
   cp live_out/map/*.png /tmp/pub/map/ 2>/dev/null || true
   cp live_out/map/layers.json live_out/map/index.html /tmp/pub/map/ 2>/dev/null || true
   cp live_out/netcdf/*.nc live_out/netcdf/manifest.json /tmp/pub/netcdf/ 2>/dev/null || true
