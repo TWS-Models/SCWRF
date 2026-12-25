@@ -120,6 +120,10 @@ def i10(value):
     return f"{value:10d}"
 
 
+def i7(value):
+    return f"{value:7d}"
+
+
 def f13(value):
     return f"{value:13.5f}"
 
@@ -140,7 +144,7 @@ def little_r_header(report):
     # SLP, reference pressure, ground temp, SST, PSFC, precip, max/min/night
     # temperatures, 3/24-h pressure tendency, cloud, ceiling, PW.
     for _ in range(14):
-        fields.extend((f13(MISSING), i10(-88)))
+        fields.extend((f13(MISSING), i7(-88)))
     line = "".join(fields)
     if len(line) != 620:
         raise ValueError(f"LITTLE_R header must be 620 characters, got {len(line)}")
@@ -155,7 +159,7 @@ def little_r_data(report):
         report["wind_ms"], report["wind_dir"], MISSING, MISSING,
         MISSING, MISSING,
     ]
-    line = "".join(f13(v) + i10(0 if v != MISSING else -88) for v in values)
+    line = "".join(f13(v) + i7(0 if v != MISSING else -88) for v in values)
     return line
 
 
@@ -166,7 +170,7 @@ def write_little_r(reports, path: Path):
         lines.append(little_r_data(report))
         # End-of-report record: pressure and height use the -777777 flag.
         ending = [-777777.0, -777777.0] + [MISSING]*8
-        lines.append("".join(f13(v) + i10(-88 if v == MISSING else 0) for v in ending))
+        lines.append("".join(f13(v) + i7(-88 if v == MISSING else 0) for v in ending))
         lines.append(f'{report["valid_fields"]:7d}{0:7d}{0:7d}')
     path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="ascii")
     return len(lines)//4
