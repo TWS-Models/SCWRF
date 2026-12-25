@@ -13,8 +13,10 @@ import datetime as dt
 import io
 import json
 import math
+import urllib.error
 import urllib.parse
 import urllib.request
+import time
 from pathlib import Path
 
 UTC = dt.timezone.utc
@@ -26,12 +28,22 @@ MISSING = -888888.0
 # the final Lambert-grid filtering.
 BOUNDS = (31.5, 36.5, -122.0, -113.5)  # south, north, west, east
 
+# IEM can temporarily rate-limit shared GitHub Actions egress IPs. Retry
+# throttling and transient server errors, respecting Retry-After where given.
+IEM_MAX_ATTEMPTS = 6
+IEM_RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+IEM_RETRY_BASE_SECONDS = 10
+IEM_RETRY_MAX_SECONDS = 120
+IEM_REQUEST_GAP_SECONDS = 3
+_last_iem_request = 0.0
+
 
 def stamp(value: dt.datetime) -> str:
     return value.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def fetch_network(network: str, cycle: dt.datetime, window_minutes: int):
+    global _last_iem_request
     params = [
         ("station", ""), ("data", "tmpf"), ("data", "dwpf"),
         ("data", "sknt"), ("data", "drct"), ("data", "mslp"),
@@ -50,10 +62,54 @@ def fetch_network(network: str, cycle: dt.datetime, window_minutes: int):
         ("network", network),
     ]
     url = IEM + "?" + urllib.parse.urlencode(params)
-    req = urllib.request.Request(url, headers={"User-Agent": "SCWRF-METAR-DA/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as response:
-        text = response.read().decode("utf-8", errors="replace")
-    return list(csv.DictReader(io.StringIO(text)))
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "SCWRF-METAR-DA/1.1 (surface observation downloader)",
+            "Accept": "text/csv,*/*;q=0.8",
+        },
+    )
+
+    for attempt in range(IEM_MAX_ATTEMPTS):
+        # Space requests to reduce the chance of triggering IEM's shared-IP
+        # rate limit when a workflow requests CA, AZ, and NV in succession.
+        elapsed = time.monotonic() - _last_iem_request
+        if _last_iem_request and elapsed < IEM_REQUEST_GAP_SECONDS:
+            time.sleep(IEM_REQUEST_GAP_SECONDS - elapsed)
+        try:
+            with urllib.request.urlopen(req, timeout=90) as response:
+                text = response.read().decode("utf-8", errors="replace")
+            _last_iem_request = time.monotonic()
+            return list(csv.DictReader(io.StringIO(text)))
+        except urllib.error.HTTPError as exc:
+            _last_iem_request = time.monotonic()
+            if exc.code not in IEM_RETRYABLE_STATUS or attempt == IEM_MAX_ATTEMPTS - 1:
+                raise
+            retry_after = exc.headers.get("Retry-After")
+            try:
+                server_wait = float(retry_after) if retry_after else 0.0
+            except (TypeError, ValueError):
+                server_wait = 0.0
+            wait = min(
+                IEM_RETRY_MAX_SECONDS,
+                max(server_wait, IEM_RETRY_BASE_SECONDS * (2 ** attempt)),
+            )
+            print(
+                f"::warning::IEM {network} returned HTTP {exc.code}; "
+                f"retry {attempt + 1}/{IEM_MAX_ATTEMPTS - 1} in {wait:.0f}s"
+            )
+            time.sleep(wait)
+        except urllib.error.URLError:
+            _last_iem_request = time.monotonic()
+            if attempt == IEM_MAX_ATTEMPTS - 1:
+                raise
+            wait = min(IEM_RETRY_MAX_SECONDS, IEM_RETRY_BASE_SECONDS * (2 ** attempt))
+            print(
+                f"::warning::IEM {network} connection failed; "
+                f"retry {attempt + 1}/{IEM_MAX_ATTEMPTS - 1} in {wait:.0f}s"
+            )
+            time.sleep(wait)
+    raise RuntimeError(f"IEM request for {network} failed after {IEM_MAX_ATTEMPTS} attempts")
 
 
 def number(row, key):
