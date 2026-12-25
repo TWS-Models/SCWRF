@@ -321,8 +321,11 @@ jobs:
           sudo mkdir -p out/site/map
           sudo cp live_out/map/*.png live_out/map/layers.json live_out/map/index.html out/site/map/
 
-      - name: Add live page
-        run: sudo cp web/live.html out/site/
+      - name: Make the live forecast the site homepage
+        run: |
+          if [[ -f out/site/index.html ]]; then sudo cp out/site/index.html out/site/forecast.html; fi
+          sudo cp web/live.html out/site/index.html
+          sudo cp web/live.html out/site/live.html
 
       - name: Package site for GitHub Pages
         uses: actions/upload-pages-artifact@v3
