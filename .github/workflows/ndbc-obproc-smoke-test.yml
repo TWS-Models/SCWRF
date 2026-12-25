@@ -1,0 +1,43 @@
+name: ndbc-obproc-smoke-test
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/prepare_ndbc_little_r.py"
+      - "scripts/run_wrfda_ndbc.sh"
+      - "scripts/smoke_test_ndbc_obsproc.sh"
+      - "Dockerfile"
+      - ".github/workflows/ndbc-obproc-smoke-test.yml"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  obproc-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull SCWRF WRFDA image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker pull "ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+      - name: Run synthetic NDBC OBSPROC test
+        run: |
+          docker run --rm --ulimit stack=-1:-1 \
+            -v "$PWD":/work \
+            -e REPO=/work \
+            -e CYCLE=2026122400 \
+            -e NDBC_WINDOW_MINUTES=60 \
+            "ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest" \
+            bash /work/scripts/smoke_test_ndbc_obsproc.sh
+      - name: Upload OBSPROC diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ndbc-obproc-smoke-diagnostics
+          path: run/radar/output/ndbc_*
+          if-no-files-found: ignore
+          retention-days: 7
