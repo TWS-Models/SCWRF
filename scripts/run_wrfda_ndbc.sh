@@ -7,7 +7,9 @@ RADAR_DIR=${RADAR_DIR:-$REPO/run/radar}
 OUT="$RADAR_DIR/output"
 WORK="$RADAR_DIR/ndbc-work"
 source "$REPO/config/domain.env"
-mkdir -p "$OUT" "$WORK"
+mkdir -p "$OUT"
+rm -rf "$WORK"
+mkdir -p "$WORK"
 test -s "$OUT/ndbc_observations.jsonl" || {
   echo "No normalized NDBC observations; skipping buoy assimilation"
   exit 0
