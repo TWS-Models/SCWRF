@@ -24,11 +24,11 @@ jobs:
 
       - name: Pull WRF + WRFDA image
         env:
-          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          IMAGE="ghcr.io/\${GITHUB_REPOSITORY,,}/wrf:latest"
-          echo "\${GH_TOKEN}" | docker login ghcr.io -u "\${GITHUB_ACTOR}" --password-stdin
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/wrf:latest"
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           docker pull "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
@@ -38,7 +38,7 @@ jobs:
           mkdir -p metar-test
           docker run --rm -v "$PWD":/work "$IMAGE" \
             python3 /work/scripts/prepare_metar_obs.py \
-              --cycle "\${{ inputs.cycle }}" \
+              --cycle "${{ inputs.cycle }}" \
               --output /work/metar-test/self-test.little_r --self-test
           test -s metar-test/self-test.little_r
           awk 'length($0) != 620 { print "bad header length at line " NR ": " length($0); exit 1 }' \
@@ -46,7 +46,7 @@ jobs:
 
       - name: Run live ASOS download and official WRFDA OBSPROC
         env:
-          CYCLE: \${{ inputs.cycle }}
+          CYCLE: ${{ inputs.cycle }}
           RADAR_DIR: /work/metar-test/radar
         run: |
           set -euo pipefail
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: metar-observation-test-\${{ inputs.cycle }}
+          name: metar-observation-test-${{ inputs.cycle }}
           path: metar-test/
           if-no-files-found: warn
           retention-days: 14
