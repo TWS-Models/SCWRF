@@ -56,6 +56,12 @@ publish_completed_run() {
   mkdir -p "$stage"
   cp -a live_out/. "$stage/"
   cp web/live.html "$stage/live.html" 2>/dev/null || true
+  # Do not replace a good run with a partial export.
+  [[ -s "$stage/index.html" && -s "$stage/netcdf/manifest.json" && -s "$stage/map/layers.json" ]] || {
+    echo "::warning::Completed model lacks required forecast/map/NetCDF products; retaining previous live run"
+    rm -rf "$stage"
+    return 1
+  }
   printf '{"cycle":"%s","completed_utc":"%s","run":"%s"}\n' "$cycle" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" > "$stage/cycle.json"
 
   # Atomic directory replacement: the old cycle remains until the new staging
@@ -151,10 +157,11 @@ while true; do
         first=$(grep -o 'Writing wrfout_d01_[0-9_:-]*' "$LOG" | head -n1 | awk '{print $2}')
         [[ -n "$first" ]] && cycle=$(date -u -d "${first#wrfout_d01_}" +%Y%m%d%H)
       fi
-      if [[ "$cycle" =~ ^[0-9]{10}$ ]]; then
-        publish_completed_run "$cycle"
+      if [[ "$cycle" =~ ^[0-9]{10}$ ]] && publish_completed_run "$cycle"; then
+        stage="Complete"; pct=100
+      else
+        stage="Model finished; publication incomplete, previous run retained"; pct=100
       fi
-      stage="Complete"; pct=100
     else
       stage="Run failed; previous completed forecast retained"
     fi
