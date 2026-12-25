@@ -32,7 +32,7 @@ while true; do
       cycle=$(date -u -d "${files[0]:11:10} ${files[0]:22:2}:00" +%Y%m%d%H)
       if [[ ! -s live_out/observations/report.json ]] || ! grep -q "\"cycle\": \"$cycle\"" live_out/observations/report.json; then
         docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -v "$PWD":/work "$IMAGE" \
-          python3 /work/scripts/export_surface_observations.py --cycle "$cycle" --output-dir /work/live_out/observations --window-minutes 90 || echo "surface observation export failed"
+          python3 /work/scripts/export_surface_observations.py --cycle "$cycle" --output-dir /work/live_out/observations --window-minutes 60 || echo "surface observation export failed"
       fi
       docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/plot.py fcst --cycle "$cycle" \
