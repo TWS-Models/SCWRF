@@ -55,7 +55,6 @@ add_soil() {
   [[ $(wc -w <<< "$ranges") -eq 18 ]] || die "expected 18 soil records in $url"
   part="${3}.soil.part.$"
   rm -f "$part"
-  : > "$3"
   for r in $ranges; do
     start=${r%-*}
     end=${r#*-}
