@@ -29,6 +29,7 @@
 <h2>Hourly NetCDF data</h2>
 <p>Compressed model-grid files include latitude/longitude, 2 m temperature and dew point, earth-relative 10 m wind, surface pressure, accumulated precipitation, and available reflectivity and storm diagnostics.</p>
 <p><a id="manifest" href="#">Open NetCDF manifest</a></p>
+<p>Surface observations: <a id="obsgeo" href="#">GeoJSON</a> · <a id="metarcsv" href="#">METAR CSV</a> · <a id="buoycsv" href="#">Buoy CSV</a> · <a id="obsreport" href="#">Download status/report</a></p>
 <ul id="downloads"><li>Waiting for the first forecast output…</li></ul>
 <script>
 const BASE = 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/';
@@ -53,6 +54,10 @@ async function refresh() {
     $('hr').max = Math.max(S.frames - 1, 0);
     show();
     $('manifest').href = BASE + 'netcdf/manifest.json';
+    $('obsgeo').href = BASE + 'observations/observations.geojson';
+    $('metarcsv').href = BASE + 'observations/metar.csv';
+    $('buoycsv').href = BASE + 'observations/buoys.csv';
+    $('obsreport').href = BASE + 'observations/report.json';
     const m = await fetch(BASE + 'netcdf/manifest.json?t=' + Date.now(), {cache: 'no-store'});
     if (m.ok) {
       const data = await m.json();
