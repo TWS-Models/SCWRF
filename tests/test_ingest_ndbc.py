@@ -12,7 +12,7 @@ SPEC.loader.exec_module(module)
 def test_station_table_domain_filter():
     rows = """#StationID  lat  lon  name
 46025  33.760  -119.050  Santa Monica Basin
-44013  42.346  -이.000  Outside
+44013  42.346  -123.000  Outside
 """
     stations = module.stations_in_domain(rows, (31.5, 36.5, -122.0, -113.5))
     assert stations == {"46025": (33.76, -119.05)}
