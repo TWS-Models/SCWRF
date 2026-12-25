@@ -77,6 +77,9 @@ RUN set -eux; \
     if [ -f "$duplicate" ]; then test ! -s "$duplicate" || { echo "Unexpected non-empty $duplicate"; exit 1; }; rm "$duplicate"; fi; \
     ./compile -j "${BUILD_JOBS}" all_wrfvar > compile-wrfda.log 2>&1 || { tail -n 100 compile-wrfda.log; exit 1; }; \
     test -x var/build/da_wrfvar.exe; \
+    test -x var/obsproc/obsproc.exe; \
+    test -s var/obsproc/obserr.txt; \
+    test -s var/obsproc/msfc.tbl; \
     test -s /opt/WRF/var/run/be.dat.cv3; \
     /opt/radar-venv/bin/python -m pip install --upgrade pip; \
     /opt/radar-venv/bin/python -m pip install --no-cache-dir -r /tmp/requirements-radar.txt; \
