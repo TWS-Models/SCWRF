@@ -52,7 +52,7 @@ cp "$RADAR_DIR/output/ob.radar" "$WORK/ob.radar"
 if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
   test -s "$RADAR_DIR/output/ob.ascii" || die "METAR assimilation enabled but ob.ascii is missing"
   cp "$RADAR_DIR/output/ob.ascii" "$WORK/ob.ascii"
-  cp "$RADAR_DIR/output/obs.little_r.json" "$WORK/metar-observation-report.json"
+  cp "$RADAR_DIR/output/obs.json" "$WORK/metar-observation-report.json"
 fi
 cp "$RADAR_DIR/input/manifest.json" "$WORK/radar-manifest.json"
 cp "$RADAR_DIR/output/ob.report.json" "$WORK/radar-observation-report.json"
