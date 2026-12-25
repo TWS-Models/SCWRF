@@ -28,7 +28,7 @@
 <p><a href="map/?live">Open the interactive Southern California map</a> · <a href="forecast.html">Last completed forecast quick-look</a></p>
 <h2>Hourly NetCDF data</h2>
 <p>Compressed model-grid files include latitude/longitude, 2 m temperature and dew point, earth-relative 10 m wind, surface pressure, accumulated precipitation, and available reflectivity and storm diagnostics.</p>
-<p><a id="manifest" href="netcdf/manifest.json">Open NetCDF manifest</a></p>
+<p><a id="manifest" href="#">Open NetCDF manifest</a></p>
 <ul id="downloads"><li>Waiting for the first forecast output…</li></ul>
 <script>
 const BASE = 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/';
@@ -52,6 +52,7 @@ async function refresh() {
     $('bar').value = S.percent;
     $('hr').max = Math.max(S.frames - 1, 0);
     show();
+    $('manifest').href = BASE + 'netcdf/manifest.json';
     const m = await fetch(BASE + 'netcdf/manifest.json?t=' + Date.now(), {cache: 'no-store'});
     if (m.ok) {
       const data = await m.json();
