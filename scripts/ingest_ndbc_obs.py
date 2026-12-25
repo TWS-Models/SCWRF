@@ -12,10 +12,11 @@ import datetime as dt
 import json
 import math
 import urllib.request
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 UTC = dt.timezone.utc
-STATION_TABLE = "https://www.ndbc.noaa.gov/data/stations/station_table.txt"
+STATION_TABLE = "https://www.ndbc.noaa.gov/activestations.xml"
 REALTIME = "https://www.ndbc.noaa.gov/data/realtime2/{station}.txt"
 
 
@@ -26,20 +27,21 @@ def fetch(url: str) -> str:
 
 
 def stations_in_domain(text: str, bounds: tuple[float, float, float, float]):
+    """Read NDBC active-stations XML; only request stations reporting met data."""
     south, north, west, east = bounds
     found = {}
-    for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
-            continue
-        parts = line.split()
-        if len(parts) < 3:
+    root = ET.fromstring(text)
+    for node in root.iter("station"):
+        if node.attrib.get("met", "n").lower() != "y":
             continue
         try:
-            station, lat, lon = parts[0], float(parts[1]), float(parts[2])
-        except ValueError:
+            station = node.attrib["id"].upper()
+            lat = float(node.attrib["lat"])
+            lon = float(node.attrib["lon"])
+        except (KeyError, ValueError):
             continue
         if south <= lat <= north and west <= lon <= east:
-            found[station.upper()] = (lat, lon)
+            found[station] = (lat, lon)
     return found
 
 
