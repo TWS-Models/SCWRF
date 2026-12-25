@@ -61,6 +61,10 @@ namelist = f"""&record1
  print_duplicate_time = .true.,
  print_uncomplete = .true.,
 /
+&record9
+ output_ob_format = 2,
+ write_metar = .true.,
+/
 """
 open(path, "w").write(namelist)
 PY
