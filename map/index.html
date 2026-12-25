@@ -1,0 +1,93 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SCWRF interactive map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>html,body{margin:0;height:100%;font:14px system-ui}body{display:flex;flex-direction:column}#map{flex:1;min-height:300px}.bar{padding:8px;display:grid;gap:6px}select,input{width:100%}a{padding:0 8px}</style>
+<div class="bar"><strong>SCWRF · Southern California</strong><select id="v"></select><input type="range" id="h" min="0" value="0"><span id="t">Loading model layers…</span><span id="obsstatus">Loading METAR and buoy observations…</span><a href="../index.html">Live forecast and NetCDF downloads</a></div><div id="map"></div>
+<script>
+// ?live reads current products from the live branch. The deployed Pages copy
+// reads its local snapshot, including its observations/ directory.
+const live = location.search.includes('live');
+const base = live ? 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/map/' : '';
+const obsBase = live ? 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/observations/' : '../observations/';
+const v = document.getElementById('v'), h = document.getElementById('h'), t = document.getElementById('t');
+const obsstatus = document.getElementById('obsstatus');
+let D, map, img, selected = '', metarLayer = L.layerGroup(), buoyLayer = L.layerGroup(), overlays;
+function show() {
+  if (!D || !D.layers[v.value]) return;
+  const layer = D.layers[v.value];
+  h.max = Math.max(layer.hours.length - 1, 0);
+  const f = layer.hours[+h.value];
+  img.setUrl(base + layer.id + '_' + f + '.png?v=' + D.version);
+  t.textContent = 'Cycle ' + D.cycle.replace('_', ' ') + ' UTC · Forecast hour +' + f +
+    (f === 0 && D.observed?.includes(v.value) ? ' (observation-adjusted)' : '') +
+    ' · range ' + layer.lo + ' to ' + layer.hi;
+}
+function popup(p) {
+  const val = (key, unit) => p[key] == null ? '—' : Number(p[key]).toFixed(1) + (unit || '');
+  const rows = [
+    '<b>' + p.source + ' · ' + p.station + '</b>',
+    'Valid: ' + (p.time_utc || 'unknown'),
+    'Temperature: ' + (p.temperature_K == null ? val('air_temperature_K', ' K') : val('temperature_K', ' K')) ,
+    'Dew point: ' + val('dewpoint_K', ' K'),
+    'Wind: ' + val('wind_speed_ms', ' m/s') + ' from ' + val('wind_direction_deg', '°'),
+    'Pressure: ' + val('sea_level_pressure_hPa', ' hPa')
+  ];
+  return rows.join('<br>');
+}
+async function loadObservations() {
+  try {
+    const response = await fetch(obsBase + 'observations.geojson?t=' + Date.now(), {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    metarLayer.clearLayers(); buoyLayer.clearLayers();
+    let metars = 0, buoys = 0;
+    data.features.forEach(feature => {
+      const p = feature.properties || {};
+      const marker = L.circleMarker([feature.geometry.coordinates[1], feature.geometry.coordinates[0]], {
+        radius: p.source === 'NDBC' ? 7 : 5,
+        color: p.source === 'NDBC' ? '#ffb000' : '#42a5f5',
+        weight: 1.5, fillOpacity: .9
+      }).bindPopup(popup(p));
+      if (p.source === 'NDBC') { marker.addTo(buoyLayer); buoys++; }
+      else { marker.addTo(metarLayer); metars++; }
+    });
+    if (overlays) {
+      if (map.hasLayer(metarLayer)) map.removeLayer(metarLayer);
+      if (map.hasLayer(buoyLayer)) map.removeLayer(buoyLayer);
+      overlays.remove();
+    }
+    overlays = L.control.layers(null, {['METAR / ASOS (' + metars + ')']:metarLayer, ['NOAA buoys / C-MAN (' + buoys + ')']:buoyLayer}, {collapsed:false}).addTo(map);
+    metarLayer.addTo(map); buoyLayer.addTo(map);
+    obsstatus.textContent = 'Observations: ' + metars + ' METAR stations · ' + buoys + ' buoy/C-MAN reports · ' + (data.metadata?.updated_utc || '');
+  } catch (error) {
+    obsstatus.textContent = 'METAR/buoy feed unavailable: ' + error.message + ' · see data download links on the live page.';
+  }
+}
+async function load() {
+  try {
+    const r = await fetch(base + 'layers.json?t=' + Date.now(), {cache: 'no-store'});
+    if (!r.ok) throw new Error('layers not ready');
+    D = await r.json();
+  } catch {
+    if (!D) t.textContent = 'No map layers have been published for this run yet.';
+    return;
+  }
+  if (!map) {
+    map = L.map('map').fitBounds(D.bounds);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '© OpenStreetMap contributors'}).addTo(map);
+    img = L.imageOverlay('', D.bounds, {opacity: .72}).addTo(map);
+  }
+  selected = v.value || selected;
+  v.replaceChildren();
+  Object.keys(D.layers).sort((a,b) => a.localeCompare(b, 'en', {numeric:true})).forEach(n => v.add(new Option(n,n)));
+  if (selected in D.layers) v.value = selected;
+  else if (v.options.length) v.selectedIndex = 0;
+  show();
+  await loadObservations();
+}
+v.onchange = () => { selected = v.value; show(); };
+h.oninput = show;
+load();
+setInterval(load, 60000);
+</script>
