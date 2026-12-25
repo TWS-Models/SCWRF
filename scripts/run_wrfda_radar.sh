@@ -22,7 +22,7 @@ echo "== ingesting public NOAA NDBC buoy/C-MAN observations"
 python3 "$REPO/scripts/ingest_ndbc_obs.py" \
   --cycle "$CYCLE" --output-dir "$RADAR_DIR/output" \
   --window-minutes "${NDBC_WINDOW_MINUTES:-60}" \
-  --bounds 31.5 36.5 -122.0 -113.5 || echo "::warning::NDBC ingestion failed; continuing with radar analysis"
+  --bounds "$NDBC_SOUTH" "$NDBC_NORTH" "$NDBC_WEST" "$NDBC_EAST" || echo "::warning::NDBC ingestion failed; continuing with radar analysis"
 
 if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
   if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
