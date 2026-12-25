@@ -73,13 +73,22 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     cycle = dt.datetime.strptime(args.cycle, "%Y%m%d%H")
-    day, hour = cycle.strftime("%Y%m%d"), cycle.strftime("%H")
+    # Operational GDAS observation dumps are issued on 00/06/12/18Z cycles.
+    # Their six-hour observation window is screened by WRFDA against the
+    # requested HRRR analysis time, which may be 3 hours later.
+    gdas_cycle = cycle.replace(hour=(cycle.hour // 6) * 6)
+    day, hour = gdas_cycle.strftime("%Y%m%d"), gdas_cycle.strftime("%H")
     root = f"{BASE}/gdas.{day}/{hour}/atmos"
     products = {
         "prepbufr": (f"{root}/gdas.t{hour}z.prepbufr", args.output_dir / "ob.bufr"),
         "satwnd": (f"{root}/gdas.t{hour}z.satwnd.tm00.bufr_d", args.output_dir / "satwnd.bufr"),
     }
-    report = {"cycle": args.cycle, "source": "NOAA/NCEP GDAS", "products": {}}
+    report = {
+        "requested_hrrr_cycle": args.cycle,
+        "gdas_observation_cycle": gdas_cycle.strftime("%Y%m%d%H"),
+        "source": "NOAA/NCEP GDAS",
+        "products": {},
+    }
     for name, (url, path) in products.items():
         report["products"][name] = download(url, path)
         print(f"{name}: downloaded {report['products'][name]['bytes']} bytes")
