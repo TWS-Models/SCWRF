@@ -1,0 +1,32 @@
+name: public-observation-ingest-test
+
+on:
+  push:
+    paths:
+      - "scripts/ingest_ndbc_obs.py"
+      - "tests/test_ingest_ndbc.py"
+      - ".github/workflows/public-observation-ingest-test.yml"
+  pull_request:
+    paths:
+      - "scripts/ingest_ndbc_obs.py"
+      - "tests/test_ingest_ndbc.py"
+      - ".github/workflows/public-observation-ingest-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ndbc-parser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run NDBC ingestion unit tests
+        run: |
+          python -m pip install --disable-pip-version-check pytest
+          python -m pytest -q tests/test_ingest_ndbc.py
+      - name: Check script syntax
+        run: python -m py_compile scripts/ingest_ndbc_obs.py
