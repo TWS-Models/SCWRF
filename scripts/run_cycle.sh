@@ -43,6 +43,7 @@ collect_logs() {
   cp "$RUN"/wrf/rsl.* "$RUN"/wrf/*.log "$OUT/logs/" 2>/dev/null || true
   cp "$RUN"/radar/*.log "$RUN"/radar/work/*.log "$OUT/logs/" 2>/dev/null || true
   cp "$RUN"/radar/input/manifest.json "$RUN"/radar/output/*.json "$OUT/logs/" 2>/dev/null || true
+  cp "$RUN"/radar/output/ndbc_observations.jsonl "$OUT/logs/" 2>/dev/null || true
 }
 trap collect_logs EXIT
 
