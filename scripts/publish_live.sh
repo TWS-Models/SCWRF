@@ -1,17 +1,116 @@
 #!/usr/bin/env bash
-# Runs on the Actions host beside the model; pushes progress, maps and compact NetCDF to live.
+# Publish progress without disturbing the last completed forecast. A new cycle
+# is staged privately and becomes live only after wrf.exe exits successfully.
 set -uo pipefail
 LOG=run/wrf/rsl.error.0000
 mkdir -p live_out live_out/netcdf
 done_frames=0
 REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
-# Keep one local clone so later live updates are incremental instead of
-# re-uploading every NetCDF file and map tile on every two-minute refresh.
 rm -rf /tmp/pub
 git init -q -b live /tmp/pub
 git -C /tmp/pub remote add origin "$REMOTE"
 git -C /tmp/pub fetch -q origin live && git -C /tmp/pub reset --hard -q FETCH_HEAD || true
+mkdir -p /tmp/pub/runs
+latest_path=""
+if [[ -s /tmp/pub/latest.json ]]; then
+  latest_path=$(python3 -c 'import json; print(json.load(open("/tmp/pub/latest.json")).get("path",""))' 2>/dev/null || true)
+fi
+latest_cycle=""
+if [[ -s /tmp/pub/latest.json ]]; then
+  latest_cycle=$(python3 -c 'import json; print(json.load(open("/tmp/pub/latest.json")).get("cycle",""))' 2>/dev/null || true)
+fi
+
+publish_status() {
+  local stage="$1" pct="$2" active="$3" frames="$4"
+  python3 - "$stage" "$pct" "$active" "$frames" "$latest_cycle" "$latest_path" "$GITHUB_RUN_NUMBER" <<'PY'
+import json,sys,time
+stage,pct,active,frames,latest_cycle,latest_path,run=sys.argv[1:]
+data={"stage":stage,"percent":int(pct),"frames":int(frames),"updated":int(time.time()),
+      "run":run,"active_cycle":active,"latest_cycle":latest_cycle,
+      "latest_path":latest_path,"has_completed_run":bool(latest_path)}
+if latest_path:
+    try:
+        manifest=json.load(open("/tmp/pub/"+latest_path+"netcdf/manifest.json"))
+        data["netcdf_files"]=len(manifest.get("files",[]))
+    except Exception: data["netcdf_files"]=0
+else: data["netcdf_files"]=0
+json.dump(data,open("/tmp/pub/status.json","w"))
+PY
+}
+
+push_live() {
+  git -C /tmp/pub add -A
+  if ! git -C /tmp/pub diff --cached --quiet; then
+    git -C /tmp/pub -c user.name=wrf-bot -c user.email=wrf-bot@users.noreply.github.com commit -qm live
+    git -C /tmp/pub push -q -u origin live || echo "live push failed"
+  fi
+}
+
+publish_completed_run() {
+  local cycle="$1" day="${1:0:8}" hour="${1:8:2}" folder stage
+  folder="runs/$day/${hour}z"
+  stage="/tmp/pub/runs/$day/. ${hour}z-staging-${GITHUB_RUN_NUMBER}"
+  stage="${stage// /}"
+  rm -rf "$stage"
+  mkdir -p "$stage"
+  cp -a live_out/. "$stage/"
+  cp web/live.html "$stage/live.html" 2>/dev/null || true
+  printf '{"cycle":"%s","completed_utc":"%s","run":"%s"}\n' "$cycle" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$GITHUB_RUN_NUMBER" > "$stage/cycle.json"
+
+  # Atomic directory replacement: the old cycle remains until the new staging
+  # directory is complete. A same-cycle retry cannot expose a half-written run.
+  mkdir -p "/tmp/pub/runs/$day"
+  if [[ -d "/tmp/pub/$folder" ]]; then
+    mv "/tmp/pub/$folder" "/tmp/pub/$folder.previous"
+  fi
+  mv "$stage" "/tmp/pub/$folder"
+  rm -rf "/tmp/pub/$folder.previous"
+
+  latest_path="$folder/"
+  latest_cycle="$cycle"
+  python3 - "$folder" "$cycle" <<'PY'
+import json,sys,time
+path,cycle=sys.argv[1:]
+json.dump({"path":path+"/","cycle":cycle,"completed":int(time.time())},
+          open("/tmp/pub/latest.json","w"),indent=2)
+PY
+
+  # Keep the newest and immediately previous completed forecast. Older cycles
+  # are pruned only now, after this forecast is safely in its final folder.
+  python3 - <<'PY'
+import json,os,shutil
+root="/tmp/pub/runs"
+entries=[]
+for day in os.listdir(root):
+    dp=os.path.join(root,day)
+    if not os.path.isdir(dp): continue
+    for hour in os.listdir(dp):
+        p=os.path.join(dp,hour)
+        if os.path.isdir(p) and os.path.isfile(os.path.join(p,"cycle.json")):
+            entries.append((os.path.getmtime(os.path.join(p,"cycle.json")),p,day,hour))
+entries.sort(reverse=True)
+keep=entries[:2]
+for _,p,_,_ in entries[2:]:
+    shutil.rmtree(p)
+for day in os.listdir(root):
+    dp=os.path.join(root,day)
+    if os.path.isdir(dp) and not os.listdir(dp): os.rmdir(dp)
+json.dump([{"path":os.path.relpath(p,"/tmp/pub")+"/","day":d,"cycle_folder":h}
+           for _,p,d,h in keep],open("/tmp/pub/runs.json","w"),indent=2)
+PY
+
+  # Refresh root-level compatibility paths only after archive commit is staged.
+  find /tmp/pub -maxdepth 1 -type f \( -name 't2_f*.png' -o -name 'wind_f*.png' -o -name 'precip_f*.png' -o -name 'refl_f*.png' \) -delete
+  rm -rf /tmp/pub/map /tmp/pub/netcdf /tmp/pub/observations
+  mkdir -p /tmp/pub/map /tmp/pub/netcdf /tmp/pub/observations
+  cp -a "/tmp/pub/$folder/." /tmp/pub/ 2>/dev/null || true
+  # Restore the archive directory after copying its contents into the root.
+  mkdir -p "/tmp/pub/$folder"
+  cp -a live_out/. "/tmp/pub/$folder/"
+  cp web/live.html /tmp/pub/index.html 2>/dev/null || true
+  cp web/live.html /tmp/pub/live.html 2>/dev/null || true
+}
 
 while true; do
   finished=0; [[ -f /tmp/wrf_exit ]] && finished=1
@@ -29,14 +128,13 @@ while true; do
       stage="Running model"
     fi
     if (( ${#files[@]} > done_frames )); then
-      cycle=$(date -u -d "${files[0]:11:10} ${files[0]:22:2}:00" +%Y%m%d%H)
+      cycle="${CYCLE:-$(date -u -d "${files[0]:11:10} ${files[0]:22:2}:00" +%Y%m%d%H)}"
       if [[ ! -s live_out/observations/report.json ]] || ! grep -q "\"cycle\": \"$cycle\"" live_out/observations/report.json; then
         docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -v "$PWD":/work "$IMAGE" \
           python3 /work/scripts/export_surface_observations.py --cycle "$cycle" --output-dir /work/live_out/observations --window-minutes 60 || echo "surface observation export failed"
       fi
       docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
-        python3 /work/scripts/plot.py fcst --cycle "$cycle" \
-        --outdir /work/live_out --wrfout "${files[@]/#//work/run/wrf/}" || echo "plot generation failed"
+        python3 /work/scripts/plot.py fcst --cycle "$cycle" --outdir /work/live_out --wrfout "${files[@]/#//work/run/wrf/}" || echo "plot generation failed"
       docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/export_netcdf.py --outdir /work/live_out/netcdf --cycle "$cycle" "${files[@]/#//work/run/wrf/}" || echo "NetCDF export failed"
       docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
@@ -44,28 +142,27 @@ while true; do
       done_frames=${#files[@]}
     fi
   fi
+
+  active_cycle="${CYCLE:-unknown}"
   if (( finished )); then
-    if [[ $(cat /tmp/wrf_exit) == 0 ]]; then stage="Complete"; pct=100; else stage="Run failed"; fi
+    rc=$(cat /tmp/wrf_exit)
+    if [[ "$rc" == 0 ]]; then
+      stage="Finalizing completed run"; pct=100
+      cycle="${CYCLE:-}"
+      if [[ ! "$cycle" =~ ^[0-9]{10}$ && -f $LOG ]]; then
+        first=$(grep -o 'Writing wrfout_d01_[0-9_:-]*' "$LOG" | head -n1 | awk '{print $2}')
+        [[ -n "$first" ]] && cycle=$(date -u -d "${first#wrfout_d01_}" +%Y%m%d%H)
+      fi
+      if [[ "$cycle" =~ ^[0-9]{10}$ && "$latest_cycle" != "$cycle" ]]; then
+        publish_completed_run "$cycle"
+      fi
+      stage="Complete"; pct=100
+    else
+      stage="Run failed; previous completed forecast retained"
+    fi
   fi
-
-  find /tmp/pub -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
-  cp live_out/*.png /tmp/pub/ 2>/dev/null || true
-  cp live_out/index.html /tmp/pub/forecast.html 2>/dev/null || true
-  cp web/live.html /tmp/pub/index.html 2>/dev/null || true
-  cp web/live.html /tmp/pub/live.html 2>/dev/null || true
-  mkdir -p /tmp/pub/map /tmp/pub/netcdf /tmp/pub/observations
-  cp live_out/observations/* /tmp/pub/observations/ 2>/dev/null || true
-  cp live_out/map/*.png /tmp/pub/map/ 2>/dev/null || true
-  cp live_out/map/layers.json live_out/map/index.html /tmp/pub/map/ 2>/dev/null || true
-  cp live_out/netcdf/*.nc live_out/netcdf/manifest.json /tmp/pub/netcdf/ 2>/dev/null || true
-  printf '{"stage":"%s","percent":%d,"frames":%d,"updated":%d,"run":"%s","netcdf_files":%d}\n' \
-    "$stage" "$pct" "$done_frames" "$(date +%s)" "$GITHUB_RUN_NUMBER" "$(find live_out/netcdf -maxdepth 1 -name 'scwrf_f*.nc' | wc -l)" > /tmp/pub/status.json
-  git -C /tmp/pub add -A
-  if ! git -C /tmp/pub diff --cached --quiet; then
-    git -C /tmp/pub -c user.name=wrf-bot -c user.email=wrf-bot@users.noreply.github.com commit -qm live
-    git -C /tmp/pub push -q -u origin live || echo "live push failed"
-  fi
-
+  publish_status "$stage" "$pct" "$active_cycle" "$done_frames"
+  push_live
   (( finished )) && break
   sleep 120
 done
