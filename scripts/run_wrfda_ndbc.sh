@@ -82,8 +82,8 @@ namelist = f"""&record1
 &record8
  idd = 1,
  maxnes = 1,
- nestix = {int(e_we)},
- nestjx = {int(e_sn)},
+ nestix = {int(e_sn)},
+ nestjx = {int(e_we)},
  dis = {float(dx) / 1000.0},
  numc = 1,
  nesti = 1,
