@@ -32,7 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           # WRF 4.7.1 configure menu: GNU Fortran + OpenMPI on Linux x86_64,
-          # followed by basic nesting. The wrfda argument enables DA_CORE.
+          # followed by basic nesting. Enable BUFR for PREPBUFR/satellite AMV input.
+          export BUFR=1
           printf '34\n1\n' | ./configure wrfda
           test -s configure.wrf
           grep -q 'DA_CORE=1' configure.wrf
