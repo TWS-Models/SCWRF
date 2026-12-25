@@ -39,7 +39,9 @@ while true; do
 
   rm -rf /tmp/pub && git init -q -b live /tmp/pub
   cp live_out/*.png /tmp/pub/ 2>/dev/null || true
+  cp live_out/index.html /tmp/pub/forecast.html 2>/dev/null || true
   cp web/live.html /tmp/pub/index.html 2>/dev/null || true
+  cp web/live.html /tmp/pub/live.html 2>/dev/null || true
   mkdir -p /tmp/pub/map /tmp/pub/netcdf
   cp live_out/map/*.png /tmp/pub/map/ 2>/dev/null || true
   cp live_out/map/layers.json live_out/map/index.html /tmp/pub/map/ 2>/dev/null || true
