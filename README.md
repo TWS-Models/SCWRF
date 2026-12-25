@@ -1,6 +1,6 @@
 # SCWRF
 
-A Southern California weather model running on a 3-km grid with forecasts initialized from HRRR.
+A Southern California weather model using a 3.2-km Lambert Conformal grid, initialized from HRRR. The regional grid is sized to cover the Central/Southern California coast from the San Luis Obispo area through Yuma, Arizona, with adjacent Pacific waters.
 
 ## Data assimilation
 
@@ -18,5 +18,9 @@ SCWRF currently runs WRFDA radar assimilation for NEXRAD Level II radial velocit
 3. For a manual forecast experiment, run **Actions → wrf-forecast** and enable `enable_metar_assimilation`. Leave it off if the smoke test fails.
 
 The manual forecast option is experimental; verify the WRFDA observation counts and analysis impact before using it routinely. It does not change the scheduled forecast behavior.
+
+## Rebuilding the static geographic fields
+
+The horizontal grid has 256 west-east points by 176 south-north points at 3,200 m spacing. After changing these settings, run the **make-geo** workflow and publish the regenerated `static/geo_em.d01.nc` and domain preview before running a forecast.
 
 If any calculations are incorrect, or things need to be fixed, please open an issue.
