@@ -54,6 +54,7 @@ collect_logs() {
   cp "$RUN"/radar/rsl.error.conventional "$RUN"/radar/gts_omb_oma_01 "$OUT/logs/" 2>/dev/null || true
   cp "$RUN"/radar/output/obsproc.log "$RUN"/radar/output/obs.json "$OUT/logs/" 2>/dev/null || true
   cp "$RUN"/radar/input/manifest.json "$RUN"/radar/output/*.json "$OUT/logs/" 2>/dev/null || true
+  cp "$RUN"/radar/input/satellite_amv_download_report.json "$OUT/logs/" 2>/dev/null || true
   cp "$RUN"/radar/output/ndbc_observations.jsonl "$OUT/logs/" 2>/dev/null || true
   cp "$RUN"/radar/output/ndbc_ob.ascii "$RUN"/radar/output/ndbc_obsproc.log "$RUN"/radar/output/ndbc_assimilation_report.json "$OUT/logs/" 2>/dev/null || true
 }
