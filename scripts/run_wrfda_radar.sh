@@ -10,7 +10,7 @@ RADAR_DIR=${RADAR_DIR:-$REPO/run/radar}
 source "$REPO/config/domain.env"
 
 # The workflow passes true/false; manual runs may pass 1/0.
-for flag in ENABLE_METAR_ASSIMILATION ENABLE_NDBC_ASSIMILATION; do
+for flag in ENABLE_METAR_ASSIMILATION ENABLE_NDBC_ASSIMILATION ENABLE_SATELLITE_AMV_ASSIMILATION; do
   case "${!flag:-0}" in
     1|true) export "$flag=1" ;;
     *)      export "$flag=0" ;;
@@ -22,6 +22,16 @@ RADAR_PYTHON=/opt/radar-venv/bin/python
 
 mkdir -p "$RADAR_DIR/input" "$RADAR_DIR/output" "$RADAR_DIR/work"
 cd "$RADAR_DIR"
+
+# GDAS PREPBUFR includes conventional reports and satellite-derived winds.
+# WRFDA reads PREPBUFR + the additional satwnd BUFR directly in this mode.
+if [[ "${ENABLE_SATELLITE_AMV_ASSIMILATION:-0}" == "1" ]]; then
+  echo "== downloading GDAS PREPBUFR and satellite AMV BUFR for $CYCLE"
+  python3 "$REPO/scripts/download_gdas_satellite_obs.py" \
+    --cycle "$CYCLE" --output-dir "$RADAR_DIR/input"
+  export ENABLE_METAR_ASSIMILATION=0 ENABLE_NDBC_ASSIMILATION=0
+  echo "::notice::Satellite BUFR mode supplies conventional reports; separate METAR/NDBC LITTLE_R assimilation is disabled."
+fi
 
 # Public buoy observations are ingested and QC'd independently of MADIS.
 # They are staged as normalized JSONL until the WRFDA conventional-observation
@@ -79,6 +89,13 @@ cp /opt/WRFDA/var/build/da_wrfvar.exe "$WORK/da_wrfvar.exe"
 cp "$WRF_DIR/wrfinput_d01" "$WORK/fg"
 cp "$WRF_DIR/wrfbdy_d01" "$WORK/wrfbdy_d01"
 cp "$RADAR_DIR/output/ob.radar" "$WORK/ob.radar"
+if [[ "${ENABLE_SATELLITE_AMV_ASSIMILATION:-0}" == "1" ]]; then
+  test -s "$RADAR_DIR/input/ob.bufr" || die "GDAS PREPBUFR is missing"
+  test -s "$RADAR_DIR/input/satwnd.bufr" || die "GDAS satellite-wind BUFR is missing"
+  cp "$RADAR_DIR/input/ob.bufr" "$WORK/ob.bufr"
+  cp "$RADAR_DIR/input/satwnd.bufr" "$WORK/satwnd.bufr"
+  cp "$RADAR_DIR/input/satellite_amv_download_report.json" "$WORK/"
+fi
 if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
   test -s "$RADAR_DIR/output/ob.ascii" || die "METAR assimilation enabled but ob.ascii is missing"
   cp "$RADAR_DIR/output/ob.ascii" "$WORK/ob.ascii"
@@ -97,6 +114,9 @@ import datetime as dt
 import os
 import sys
 path, cycle_text, dx, e_we, e_sn, e_vert, lsm, soil_layers, be_tuning = sys.argv[1:]
+use_satellite = os.environ.get("ENABLE_SATELLITE_AMV_ASSIMILATION", "0") == "1"
+ob_format = 1 if use_satellite else 2
+use_satwnd = ".true." if use_satellite else ".false."
 cycle = dt.datetime.strptime(cycle_text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
 stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S.0000")
 start, end = cycle - dt.timedelta(minutes=20), cycle + dt.timedelta(minutes=20)
@@ -111,7 +131,7 @@ text = f"""&wrfvar1
  analysis_accu = 1200,
 /
 &wrfvar3
- ob_format = 2,
+ ob_format = {ob_format},
 /
 &wrfvar4
  use_radarobs = .true.,
@@ -120,6 +140,7 @@ text = f"""&wrfvar1
  use_radar_rhv = .false.,
  use_radar_rqv = .false.,
  use_buoyobs = {use_buoy},
+ use_satwnd_bufr = {use_satwnd},
 /
 &wrfvar5
 /
@@ -273,7 +294,7 @@ cp wrfda.log "$RADAR_DIR/wrfda.log"
 if [[ -s gts_omb_oma_01 ]]; then
   cp gts_omb_oma_01 "$RADAR_DIR/"
   echo "== observation types in the WRFDA analysis:"
-  grep -E '^ *(radar|metar|buoy) +[0-9]+' gts_omb_oma_01 || echo "(none listed; check gts_omb_oma_01)"
+  grep -Ei 'radar|metar|buoy|geoamv|polaramv|satwnd' gts_omb_oma_01 || echo "(none listed; check gts_omb_oma_01)"
 fi
 cp rsl.out.* rsl.error.* "$RADAR_DIR/" 2>/dev/null || true
 cp wrfvar_output "$RADAR_DIR/wrfvar_output"
