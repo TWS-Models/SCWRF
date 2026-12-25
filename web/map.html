@@ -28,7 +28,7 @@ function popup(p) {
   const rows = [
     '<b>' + p.source + ' · ' + p.station + '</b>',
     'Valid: ' + (p.time_utc || 'unknown'),
-    'Temperature: ' + val('temperature_K', ' K') ,
+    'Temperature: ' + (p.temperature_K == null ? val('air_temperature_K', ' K') : val('temperature_K', ' K')) ,
     'Dew point: ' + val('dewpoint_K', ' K'),
     'Wind: ' + val('wind_speed_ms', ' m/s') + ' from ' + val('wind_direction_deg', '°'),
     'Pressure: ' + val('sea_level_pressure_hPa', ' hPa')
@@ -57,7 +57,7 @@ async function loadObservations() {
       if (map.hasLayer(buoyLayer)) map.removeLayer(buoyLayer);
       overlays.remove();
     }
-    overlays = L.control.layers(null, {'METAR / ASOS (' + metars + ')':metarLayer, 'NOAA buoys / C-MAN (' + buoys + ')':buoyLayer}, {collapsed:false}).addTo(map);
+    overlays = L.control.layers(null, {['METAR / ASOS (' + metars + ')']:metarLayer, ['NOAA buoys / C-MAN (' + buoys + ')']:buoyLayer}, {collapsed:false}).addTo(map);
     metarLayer.addTo(map); buoyLayer.addTo(map);
     obsstatus.textContent = 'Observations: ' + metars + ' METAR stations · ' + buoys + ' buoy/C-MAN reports · ' + (data.metadata?.updated_utc || '');
   } catch (error) {
