@@ -105,9 +105,7 @@ PY
   rm -rf /tmp/pub/map /tmp/pub/netcdf /tmp/pub/observations
   mkdir -p /tmp/pub/map /tmp/pub/netcdf /tmp/pub/observations
   cp -a "/tmp/pub/$folder/." /tmp/pub/ 2>/dev/null || true
-  # Restore the archive directory after copying its contents into the root.
-  mkdir -p "/tmp/pub/$folder"
-  cp -a live_out/. "/tmp/pub/$folder/"
+  cp "/tmp/pub/$folder/index.html" /tmp/pub/forecast.html 2>/dev/null || true
   cp web/live.html /tmp/pub/index.html 2>/dev/null || true
   cp web/live.html /tmp/pub/live.html 2>/dev/null || true
 }
@@ -153,7 +151,7 @@ while true; do
         first=$(grep -o 'Writing wrfout_d01_[0-9_:-]*' "$LOG" | head -n1 | awk '{print $2}')
         [[ -n "$first" ]] && cycle=$(date -u -d "${first#wrfout_d01_}" +%Y%m%d%H)
       fi
-      if [[ "$cycle" =~ ^[0-9]{10}$ && "$latest_cycle" != "$cycle" ]]; then
+      if [[ "$cycle" =~ ^[0-9]{10}$ ]]; then
         publish_completed_run "$cycle"
       fi
       stage="Complete"; pct=100
