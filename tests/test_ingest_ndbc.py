@@ -10,13 +10,14 @@ SPEC.loader.exec_module(module)
 
 
 def test_station_table_domain_filter():
-    rows = """#StationID  lat  lon  name
-46025  33.760  -119.050  Santa Monica Basin
-44013  42.346  -123.000  Outside
-"""
+    rows = """<?xml version="1.0"?>
+    <stations>
+      <station id="46025" lat="33.760" lon="-119.050" met="y"/>
+      <station id="44013" lat="42.346" lon="-70.000" met="y"/>
+      <station id="46026" lat="33.0" lon="-118.0" met="n"/>
+    </stations>"""
     stations = module.stations_in_domain(rows, (31.5, 36.5, -122.0, -113.5))
     assert stations == {"46025": (33.76, -119.05)}
-
 
 def test_parse_ndbc_realtime_report_and_qc():
     cycle = dt.datetime(2026, 12, 24, 18, tzinfo=dt.timezone.utc)
