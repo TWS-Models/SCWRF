@@ -83,8 +83,8 @@ namelist = f"""&record1
 &record8
  idd = 1,
  maxnes = 1,
- nestix = {int(e_we)},
- nestjx = {int(e_sn)},
+ nestix = {int(e_sn)},
+ nestjx = {int(e_we)},
  dis = {float(dx) / 1000.0},
  numc = 1,
  nesti = 1,
@@ -103,6 +103,7 @@ PY
 cd "$WORK"
 ulimit -s unlimited || true
 ./obsproc.exe > obsproc.log 2>&1 || { tail -n 100 obsproc.log; exit 1; }
+for f in obs_gts_*.3DVAR; do [[ -s $f ]] && cp "$f" ob.ascii; done
 test -s ob.ascii || { tail -n 100 obsproc.log; echo "OBSPROC did not create ob.ascii"; exit 1; }
 cp ob.ascii "$OUT/ob.ascii"
 cp obsproc.log "$OUT/obsproc.log"
