@@ -19,7 +19,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cycle", required=True, help="YYYYMMDDHH UTC")
     p.add_argument("--output-dir", type=Path, required=True)
-    p.add_argument("--window-minutes", type=int, default=90)
+    p.add_argument("--window-minutes", type=int, default=60)
     args = p.parse_args()
     cycle = dt.datetime.strptime(args.cycle, "%Y%m%d%H").replace(tzinfo=UTC)
     out = args.output_dir
@@ -40,7 +40,7 @@ def main():
         except Exception as exc:
             report["sources"][network] = {"status": "error", "error": str(exc)}
             print(f"::warning::{network} download failed: {exc}")
-    metars = parse_reports(cycle, metar_rows)
+    metars = parse_reports(cycle, metar_rows, args.window_minutes)
     for r in metars:
         props = {
             "source": "METAR", "station": r["station"],
