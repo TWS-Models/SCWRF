@@ -100,6 +100,7 @@ path, cycle_text, dx, e_we, e_sn, e_vert, lsm, soil_layers, be_tuning = sys.argv
 cycle = dt.datetime.strptime(cycle_text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
 stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S.0000")
 start, end = cycle - dt.timedelta(minutes=20), cycle + dt.timedelta(minutes=20)
+theta = " use_theta_m = 0,\n" if os.environ.get("RADAR_DFI") == "1" else ""  # match the model
 use_buoy = ".true." if os.environ.get("ENABLE_NDBC_ASSIMILATION", "0") == "1" else ".false."
 text = f"""&wrfvar1
  var4d = .false.,
@@ -207,7 +208,7 @@ text = f"""&wrfvar1
 &scm
 /
 &dynamics
-/
+{theta}/
 &bdy_control
 /
 &grib2
