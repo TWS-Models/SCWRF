@@ -6,6 +6,13 @@ mkdir -p live_out live_out/netcdf
 done_frames=0
 REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
+# Keep one local clone so later live updates are incremental instead of
+# re-uploading every NetCDF file and map tile on every two-minute refresh.
+rm -rf /tmp/pub
+git init -q -b live /tmp/pub
+git -C /tmp/pub remote add origin "$REMOTE"
+git -C /tmp/pub fetch -q origin live && git -C /tmp/pub reset --hard -q FETCH_HEAD || true
+
 while true; do
   finished=0; [[ -f /tmp/wrf_exit ]] && finished=1
   stage="Preparing input data"; pct=0
@@ -37,7 +44,7 @@ while true; do
     if [[ $(cat /tmp/wrf_exit) == 0 ]]; then stage="Complete"; pct=100; else stage="Run failed"; fi
   fi
 
-  rm -rf /tmp/pub && git init -q -b live /tmp/pub
+  find /tmp/pub -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
   cp live_out/*.png /tmp/pub/ 2>/dev/null || true
   cp live_out/index.html /tmp/pub/forecast.html 2>/dev/null || true
   cp web/live.html /tmp/pub/index.html 2>/dev/null || true
@@ -49,8 +56,10 @@ while true; do
   printf '{"stage":"%s","percent":%d,"frames":%d,"updated":%d,"run":"%s","netcdf_files":%d}\n' \
     "$stage" "$pct" "$done_frames" "$(date +%s)" "$GITHUB_RUN_NUMBER" "$(find live_out/netcdf -maxdepth 1 -name 'scwrf_f*.nc' | wc -l)" > /tmp/pub/status.json
   git -C /tmp/pub add -A
-  git -C /tmp/pub -c user.name=wrf-bot -c user.email=wrf-bot@users.noreply.github.com commit -qm live
-  git -C /tmp/pub push -qf "$REMOTE" live || echo "live push failed"
+  if ! git -C /tmp/pub diff --cached --quiet; then
+    git -C /tmp/pub -c user.name=wrf-bot -c user.email=wrf-bot@users.noreply.github.com commit -qm live
+    git -C /tmp/pub push -q -u origin live || echo "live push failed"
+  fi
 
   (( finished )) && break
   sleep 120
