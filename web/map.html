@@ -5,11 +5,15 @@
 <style>html,body{margin:0;height:100%;font:14px system-ui}body{display:flex;flex-direction:column}#map{flex:1;min-height:300px}.bar{padding:8px;display:grid;gap:6px}select,input{width:100%}a{padding:0 8px}</style>
 <div class="bar"><strong>SCWRF · Southern California</strong><select id="v"></select><input type="range" id="h" min="0" value="0"><span id="t">Loading model layers…</span><span id="obsstatus">Loading METAR and buoy observations…</span><a href="../index.html">Live forecast and NetCDF downloads</a></div><div id="map"></div>
 <script>
-// ?live reads current products from the live branch. The deployed Pages copy
-// reads its local snapshot, including its observations/ directory.
-const live = location.search.includes('live');
-const base = live ? 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/map/' : '';
-const obsBase = live ? 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/observations/' : '../observations/';
+// ?live reads products from the live branch. ?run=runs/YYYYMMDD/18z/
+// selects a retained completed cycle; without it, the root latest aliases are used.
+const params = new URLSearchParams(location.search);
+const live = params.has('live');
+const runPath = params.get('run') || '';
+const root = 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/';
+const selected = live && runPath ? root + runPath.replace(/^\\/+|\\/+$/g,'') + '/' : root;
+const base = live ? selected + 'map/' : '';
+const obsBase = live ? selected + 'observations/' : '../observations/';
 const v = document.getElementById('v'), h = document.getElementById('h'), t = document.getElementById('t');
 const obsstatus = document.getElementById('obsstatus');
 let D, map, img, selected = '', metarLayer = L.layerGroup(), buoyLayer = L.layerGroup(), overlays;
