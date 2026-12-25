@@ -1,42 +1,47 @@
 <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WRF map</title>
+<title>SCWRF interactive map</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<style>html,body{margin:0;height:100%;font:14px system-ui}body{display:flex;flex-direction:column}#map{flex:1}div.bar{padding:6px}select,input{width:100%}</style>
-<div class="bar"><select id="v"></select><input type="range" id="h" min="0" value="0"><span id="t"></span></div><div id="map"></div>
+<style>html,body{margin:0;height:100%;font:14px system-ui}body{display:flex;flex-direction:column}#map{flex:1;min-height:300px}.bar{padding:8px;display:grid;gap:6px}select,input{width:100%}a{padding:0 8px}</style>
+<div class="bar"><strong>SCWRF · Southern California</strong><select id="v"></select><input type="range" id="h" min="0" value="0"><span id="t">Loading model layers…</span><a href="../index.html">Live forecast and NetCDF downloads</a></div><div id="map"></div>
 <script>
-// map/?live reads the run in progress; without it, the last completed forecast.
-const base = location.search.includes('live') ? 'https://raw.githubusercontent.com/TemeculaWeatherTeen/SCWRF/live/map/' : '';
-let D, map, img;
+// ?live selects the continuously updated live branch; without it, use this deployed snapshot.
+const base = location.search.includes('live') ? 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/map/' : '';
+const v = document.getElementById('v'), h = document.getElementById('h'), t = document.getElementById('t');
+let D, map, img, selected = '';
 function show() {
-  const l = D.layers[v.value];
-  h.max = l.hours.length - 1;
-  const f = l.hours[+h.value];
-  // the version changes with every update, so an old cached tile is never reused
-  img.setUrl(`${base}${l.id}_${f}.png?v=${D.version}`);
-  t.textContent = `Run ${D.cycle.replace('_', ' ').slice(0, 16)} UTC | Forecast hour +${f}${f === 0 && D.observed?.includes(v.value) ? ' (observed)' : ''} | colors run from ${l.lo} to ${l.hi}`;
+  if (!D || !D.layers[v.value]) return;
+  const layer = D.layers[v.value];
+  h.max = Math.max(layer.hours.length - 1, 0);
+  const f = layer.hours[+h.value];
+  img.setUrl(base + layer.id + '_' + f + '.png?v=' + D.version);
+  t.textContent = 'Cycle ' + D.cycle.replace('_', ' ') + ' UTC · Forecast hour +' + f +
+    (f === 0 && D.observed?.includes(v.value) ? ' (observation-adjusted)' : '') +
+    ' · range ' + layer.lo + ' to ' + layer.hi;
 }
 async function load() {
   try {
-    const r = await fetch(`${base}layers.json?t=${Date.now()}`, {cache: 'no-store'});
-    if (!r.ok) throw new Error();
+    const r = await fetch(base + 'layers.json?t=' + Date.now(), {cache: 'no-store'});
+    if (!r.ok) throw new Error('layers not ready');
     D = await r.json();
   } catch {
-    if (!D) t.textContent = 'No map layers for this run yet.';
+    if (!D) t.textContent = 'No map layers have been published for this run yet.';
     return;
   }
   if (!map) {
     map = L.map('map').fitBounds(D.bounds);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '© OpenStreetMap contributors'}).addTo(map);
-    img = L.imageOverlay('', D.bounds, {opacity: .65}).addTo(map);
+    img = L.imageOverlay('', D.bounds, {opacity: .72}).addTo(map);
   }
-  const chosen = v.value;
-  v.length = 0;
-  Object.keys(D.layers).sort((a, b) => a.localeCompare(b, 'en', {numeric: true})).forEach(n => v.add(new Option(n)));
-  if (chosen in D.layers) v.value = chosen;
+  selected = v.value || selected;
+  v.replaceChildren();
+  Object.keys(D.layers).sort((a,b) => a.localeCompare(b, 'en', {numeric:true})).forEach(n => v.add(new Option(n,n)));
+  if (selected in D.layers) v.value = selected;
+  else if (v.options.length) v.selectedIndex = 0;
   show();
 }
-v.onchange = h.oninput = () => D && show();
+v.onchange = () => { selected = v.value; show(); };
+h.oninput = show;
 load();
 setInterval(load, 60000);
 </script>
