@@ -93,7 +93,7 @@ jobs:
           hours_for_cycle() {
             case "${1:8:2}" in
               00|06|12|18) echo 36 ;;
-              03|09|15|21) echo 24 ;;
+              03|09|15|21) echo 18 ;;  # HRRR stops at f18 for these cycles
               *) return 1 ;;
             esac
           }
