@@ -37,6 +37,7 @@
  e_we                     = @E_WE@,
  e_sn                     = @E_SN@,
  e_vert                   = @E_VERT@,
+ dzbot                    = @DZBOT@,
  dx                       = @DX@,
  dy                       = @DX@,
  p_top_requested          = 5000,

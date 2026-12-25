@@ -4,7 +4,7 @@ A Southern California weather model using a 3.6-km Lambert Conformal grid, initi
 
 ## Data assimilation
 
-SCWRF currently runs WRFDA radar assimilation for NEXRAD Level II radial velocity and reflectivity. Experimental conventional surface-observation assimilation is also wired into that same WRFDA analysis:
+SCWRF currently runs WRFDA radar assimilation for NEXRAD Level II radial velocity. Reflectivity is not assimilated: WRFDA cannot do it with the generic `cv_options = 3` background error. Experimental conventional surface-observation assimilation is also wired into that same WRFDA analysis:
 
 - ASOS/METAR reports are retrieved from the Iowa Environmental Mesonet for California, Arizona, and Nevada.
 - Reports are time- and location-filtered, checked for plausible values, and converted to WRFDA LITTLE_R.
