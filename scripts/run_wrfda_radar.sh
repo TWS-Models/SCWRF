@@ -251,7 +251,9 @@ EOT
 grep -q 'Update_bc completed successfully' update_bc.log || { tail -n 40 update_bc.log; die "da_update_bc did not finish"; }
 cp update_bc.log "$RADAR_DIR/update_bc.log"
 cp wrfbdy_d01 "$WRF_DIR/wrfbdy_d01"
-cp wrfvar_output "$WRF_DIR/wrfinput_d01"
+# WRFDA runs with standard Thompson and does not write the aerosol fields, so
+# copy its analysis into the original initial file instead of replacing it.
+python3 "$REPO/scripts/merge_analysis.py" wrfvar_output "$WRF_DIR/wrfinput_d01" || die "could not merge the WRFDA analysis"
 cp wrfda.log "$RADAR_DIR/wrfda.log"
 cp rsl.out.* rsl.error.* "$RADAR_DIR/" 2>/dev/null || true
 cp wrfvar_output "$RADAR_DIR/wrfvar_output"

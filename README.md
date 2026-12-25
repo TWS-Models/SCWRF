@@ -1,6 +1,6 @@
 # SCWRF
 
-A Southern California weather model using a 4.2-km Lambert Conformal grid, initialized from HRRR. The regional grid is sized to cover the Central/Southern California coast from the San Luis Obispo area through Yuma, Arizona, with adjacent Pacific waters.
+A Southern California weather model using a 3.6-km Lambert Conformal grid, initialized from HRRR. The regional grid is sized to cover the Central/Southern California coast from the San Luis Obispo area through Yuma, Arizona, with adjacent Pacific waters.
 
 ## Data assimilation
 
@@ -21,6 +21,6 @@ The manual forecast option is experimental; verify the WRFDA observation counts 
 
 ## Rebuilding the static geographic fields
 
-The horizontal grid has 195 west-east points by 134 south-north points at 4,200 m spacing. After changing these settings, run the **make-geo** workflow and publish the regenerated `static/geo_em.d01.nc` and domain preview before running a forecast.
+The horizontal grid has 227 west-east points by 156 south-north points at 3,600 m spacing. After changing these settings, run the **make-geo** workflow and publish the regenerated `static/geo_em.d01.nc` and domain preview before running a forecast.
 
 If any calculations are incorrect, or things need to be fixed, please open an issue.
