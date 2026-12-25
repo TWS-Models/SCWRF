@@ -37,22 +37,53 @@ hrrr_url() {
 }
 
 # Append HRRR soil temp/moisture (from wrfprs): add_soil YYYYMMDDHH FHR GRIBFILE
+# Each byte range is downloaded to a private temp file and size-checked before
+# appending. A dropped TLS connection can therefore never leave a partial GRIB
+# record in the assembled file.
 add_soil() {
-  local url idx ranges r
-  local -a get=(curl -fsS --retry 3 --retry-delay 5 --retry-connrefused)
+  local url idx ranges r start end expected actual attempt part
+  local -a get=(curl --fail --silent --show-error --location
+    --connect-timeout 30 --max-time 300
+    --retry 5 --retry-all-errors --retry-delay 5 --retry-max-time 240)
   url=$(hrrr_url "$1" "$2")
   url=${url/wrfnat/wrfprs}
-  idx=$("${get[@]}" "$url.idx") || die "could not fetch $url.idx"
+  idx=$("${get[@]}" "$url.idx") || die "could not fetch $url.idx after retries"
   ranges=$(awk -F: '
     want {print start "-" $2-1; want=0}
     $4=="TSOIL" || $4=="SOILW" {start=$2; want=1}
     END {if (want) print start "-"}' <<< "$idx")
   [[ $(wc -w <<< "$ranges") -eq 18 ]] || die "expected 18 soil records in $url"
+  part="${3}.soil.part.$"
+  rm -f "$part"
+  : > "$3"
   for r in $ranges; do
-    "${get[@]}" -r "$r" -o soil.part "$url" || die "soil download failed ($r)"
-    cat soil.part >> "$3"
+    start=${r%-*}
+    end=${r#*-}
+    expected=""
+    [[ "$end" == "$r" ]] || expected=$((end - start + 1))
+    actual=0
+    for attempt in 1 2 3 4 5; do
+      rm -f "$part"
+      echo "== HRRR soil range $r (attempt $attempt/5)" >&2
+      if "${get[@]}" --range "$r" --output "$part" "$url"; then
+        actual=$(wc -c < "$part")
+        if [[ -n "$expected" && "$actual" -ne "$expected" ]]; then
+          echo "WARNING: soil range $r returned $actual bytes; expected $expected" >&2
+        elif [[ -s "$part" ]]; then
+          break
+        fi
+      fi
+      rm -f "$part"
+      sleep $((attempt * 5))
+    done
+    [[ -s "$part" ]] || { rm -f "$part"; die "soil download failed ($r) after 5 attempts"; }
+    if [[ -n "$expected" && "$actual" -ne "$expected" ]]; then
+      rm -f "$part"
+      die "soil range $r has invalid size ($actual; expected $expected)"
+    fi
+    cat "$part" >> "$3" || { rm -f "$part"; die "could not append soil range $r"; }
   done
-  rm -f soil.part
+  rm -f "$part"
 }
 
 # Newest HRRR cycle (UTC, YYYYMMDDHH) whose last needed forecast hour is already on S3.
