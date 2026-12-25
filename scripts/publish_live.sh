@@ -12,6 +12,8 @@ git init -q -b live /tmp/pub
 git -C /tmp/pub remote add origin "$REMOTE"
 git -C /tmp/pub fetch -q origin live && git -C /tmp/pub reset --hard -q FETCH_HEAD || true
 mkdir -p /tmp/pub/runs
+[[ -s /tmp/pub/index.html ]] || cp web/live.html /tmp/pub/index.html 2>/dev/null || true
+[[ -s /tmp/pub/live.html ]] || cp web/live.html /tmp/pub/live.html 2>/dev/null || true
 latest_path=""
 if [[ -s /tmp/pub/latest.json ]]; then
   latest_path=$(python3 -c 'import json; print(json.load(open("/tmp/pub/latest.json")).get("path",""))' 2>/dev/null || true)
@@ -48,10 +50,10 @@ push_live() {
 }
 
 publish_completed_run() {
-  local cycle="$1" day="${1:0:8}" hour="${1:8:2}" folder stage
+  local cycle="$1"
+  local day="${cycle:0:8}" hour="${cycle:8:2}" folder stage
   folder="runs/$day/${hour}z"
-  stage="/tmp/pub/runs/$day/. ${hour}z-staging-${GITHUB_RUN_NUMBER}"
-  stage="${stage// /}"
+  stage="/tmp/pub/runs/$day/.${hour}z-staging-${GITHUB_RUN_NUMBER}"
   rm -rf "$stage"
   mkdir -p "$stage"
   cp -a live_out/. "$stage/"
