@@ -24,6 +24,13 @@ python3 "$REPO/scripts/ingest_ndbc_obs.py" \
   --window-minutes "${NDBC_WINDOW_MINUTES:-60}" \
   --bounds 31.5 36.5 -122.0 -113.5 || echo "::warning::NDBC ingestion failed; continuing with radar analysis"
 
+if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
+  if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
+    die "Enable either NDBC or METAR conventional assimilation, not both; combined OBSPROC stream is not validated yet."
+  fi
+  bash "$REPO/scripts/run_wrfda_ndbc.sh"
+fi
+
 echo "== downloading available NEXRAD Level II scans for $CYCLE"
 set +e
 "$RADAR_PYTHON" "$REPO/scripts/download_radar.py" --cycle "$CYCLE" --out "$RADAR_DIR/input"
@@ -63,11 +70,17 @@ if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
   cp "$RADAR_DIR/output/ob.ascii" "$WORK/ob.ascii"
   cp "$RADAR_DIR/output/obs.json" "$WORK/metar-observation-report.json"
 fi
+if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
+  test -s "$RADAR_DIR/output/ndbc_ob.ascii" || die "NDBC assimilation enabled but ndbc_ob.ascii is missing"
+  cp "$RADAR_DIR/output/ndbc_ob.ascii" "$WORK/ob.ascii"
+  cp "$RADAR_DIR/output/ndbc_report.json" "$WORK/ndbc-observation-report.json"
+fi
 cp "$RADAR_DIR/input/manifest.json" "$WORK/radar-manifest.json"
 cp "$RADAR_DIR/output/ob.report.json" "$WORK/radar-observation-report.json"
 
 python3 - "$WORK/namelist.input" "$CYCLE" "$DX" "$E_WE" "$E_SN" "$E_VERT" "$SF_SURFACE_PHYSICS" "$NUM_SOIL_LAYERS" "$BE_TUNING" <<'PY'
 import datetime as dt
+import os
 import sys
 path, cycle_text, dx, e_we, e_sn, e_vert, lsm, soil_layers, be_tuning = sys.argv[1:]
 cycle = dt.datetime.strptime(cycle_text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
@@ -90,7 +103,8 @@ text = f"""&wrfvar1
  use_radar_rf = .true.,
  use_radar_rhv = .false.,
  use_radar_rqv = .false.,
-/
+ use_buoyobs = {".true." if os.environ.get("ENABLE_NDBC_ASSIMILATION", "0") == "1" else ".false."},
+
 &wrfvar5
 /
 &wrfvar6
