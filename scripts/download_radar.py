@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 BUCKET = "https://unidata-nexrad-level2.s3.amazonaws.com/"
-DEFAULT_SITES = ("KSOX", "KNKX", "KVTX", "KYUX")
+DEFAULT_SITES = ("KSOX", "KNKX", "KVTX", "KYUX", "KVBX", "KEYX")
 NAME_RE = re.compile(r"^(?P<site>[A-Z]{4})(?P<date>\d{8})_(?P<time>\d{6})(?:_V\d+)?(?:\.gz)?$")
 
 

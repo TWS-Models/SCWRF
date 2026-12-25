@@ -65,7 +65,7 @@ jobs:
           python scripts/download_radar.py \
             --cycle "${{ inputs.cycle }}" \
             --window-minutes "${{ inputs.window_minutes }}" \
-            --sites KSOX KNKX KVTX KYUX \
+            --sites KSOX KNKX KVTX KYUX KVBX KEYX \
             --out radar-input
 
       - name: Install radar processing dependencies
@@ -80,7 +80,7 @@ jobs:
             --input-dir radar-input \
             --wrfinput wrfda-init/wrfinput_d01 \
             --output radar-output/ob.radar \
-            --sites KSOX KNKX KVTX KYUX \
+            --sites KSOX KNKX KVTX KYUX KVBX KEYX \
             --max-cycle-offset-minutes "${{ inputs.window_minutes }}"
 
       - name: Check ob.radar with WRFDA Fortran input formats

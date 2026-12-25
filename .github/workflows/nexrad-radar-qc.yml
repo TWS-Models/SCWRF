@@ -55,7 +55,7 @@ jobs:
           python3 scripts/download_radar.py \
             --cycle "${{ inputs.cycle }}" \
             --window-minutes "${{ inputs.window_minutes }}" \
-            --sites KSOX KNKX KVTX KYUX \
+            --sites KSOX KNKX KVTX KYUX KVBX KEYX \
             --out radar-input
       - name: Run radar quality control
         run: python3 scripts/qc_radar.py --input radar-input --output radar-qc
