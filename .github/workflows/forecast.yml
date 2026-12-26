@@ -122,7 +122,7 @@ jobs:
 
           if [[ -n "$REQUESTED_CYCLE" ]]; then
             SELECTED="$REQUESTED_CYCLE"
-            valid_cycle "$SELECTED" || { echo "Invalid cycle '$SELECTED'; use 00/03/06/09/12/15/18/21Z."; exit 1; }
+            valid_cycle "$SELECTED" || { echo "Invalid cycle '$SELECTED'; use any UTC hour 00-23Z."; exit 1; }
             HOURS="${REQUESTED_HOURS:-$(hours_for_cycle "$SELECTED")}"
             check_cycle "$SELECTED" "$HOURS" || { echo "Requested RAP cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
           else
@@ -131,7 +131,7 @@ jobs:
             SELECTED=""
             # Floor UTC to the latest completed hourly RAP cycle.
             now_hour=$(date -u +%H)
-            base_hour=$((10#$now_hour / 3 * 3))
+            base_hour=$((10#$now_hour))
             base_day=$(date -u +%Y%m%d)
             base_cycle=$(printf '%s%02d' "$base_day" "$base_hour")
             base_epoch=$(date -u -d "${base_day} ${base_hour}:00:00" +%s)
