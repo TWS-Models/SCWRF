@@ -29,11 +29,11 @@
 
 &ungrib
  out_format = 'WPS',
- prefix     = 'HRRR',
+ prefix     = 'RAP',
 /
 
 &metgrid
- fg_name              = 'HRRR',
+ fg_name              = 'RAP',
  io_form_metgrid      = 2,
  opt_metgrid_tbl_path = './metgrid/',
 /
