@@ -43,16 +43,12 @@ pick_cycle() {
   local off c h now_hour base_hour base_day base_epoch
   # Align to an exact operational cycle boundary before searching backward.
   now_hour=$(date -u +%H)
-  base_hour=$((10#$now_hour / 3 * 3))
+  base_hour=$((10#$now_hour))
   base_day=$(date -u +%Y%m%d)
   base_epoch=$(date -u -d "${base_day} ${base_hour}:00:00" +%s)
   for off in 0 1 2 3 4 5; do
     c=$(date -u -d "@$((base_epoch - off * 3600))" +%Y%m%d%H)
-    case "${c:8:2}" in
-      00|06|12|18) h=${FCST_HOURS:-12} ;;
-      03|09|15|21) h=${FCST_HOURS:-12} ;;
-      *) continue ;;
-    esac
+    h=${FCST_HOURS:-12}
     if curl -fsSI --max-time 20 --retry 2 --retry-delay 3 "$(rap_url "$c" "$h")" >/dev/null 2>&1; then
       echo "$c"
       return 0
