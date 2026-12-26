@@ -56,6 +56,8 @@ RUN set -eux; \
     printf '34\n1\n' | ./configure > configure.log 2>&1 || { cat configure.log; exit 1; }; \
     grep -Eq '^DMPARALLEL[[:space:]]*=[[:space:]]*1' configure.wrf; \
     grep -Eq '^SFC[[:space:]]*=[[:space:]]*gfortran' configure.wrf; \
+    sed -i -E '/^FCOPTIM[[:space:]]*=/ s/-O2/-O3 -march=x86-64-v3/' configure.wrf; \
+    grep -Eq '^FCOPTIM[[:space:]]*=.*-march=x86-64-v3' configure.wrf; \
     ./compile em_real > compile.log 2>&1 || { tail -n 180 compile.log; exit 1; }; \
     test -x main/wrf.exe -a -x main/real.exe || { tail -n 80 compile.log; exit 1; }; \
     if [ "$DFI_RADAR" = 1 ]; then grep -q 'DWRF_DFI_RADAR=1' configure.wrf; touch /opt/WRF/RADAR_DFI; unset WRF_DFI_RADAR; fi; \

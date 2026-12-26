@@ -67,6 +67,9 @@ jobs:
           printf '34\n1\n' | ./configure
           grep -Eq '^DMPARALLEL[[:space:]]*=[[:space:]]*1' configure.wrf
           grep -Eq '^SFC[[:space:]]*=[[:space:]]*gfortran' configure.wrf
+          # Same optimisation flags as the Dockerfile.
+          sed -i -E '/^FCOPTIM[[:space:]]*=/ s/-O2/-O3 -march=x86-64-v3/' configure.wrf
+          grep -Eq '^FCOPTIM[[:space:]]*=.*-march=x86-64-v3' configure.wrf
           ./compile em_real > compile.log 2>&1 || {
             tail -n 180 compile.log
             exit 1
