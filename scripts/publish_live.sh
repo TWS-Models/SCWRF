@@ -5,6 +5,7 @@ set -uo pipefail
 LOG=run/wrf/rsl.error.0000
 mkdir -p live_out live_out/netcdf
 done_frames=0
+active_path=""
 REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
 rm -rf /tmp/pub
@@ -25,20 +26,28 @@ fi
 
 publish_status() {
   local stage="$1" pct="$2" active="$3" frames="$4"
-  python3 - "$stage" "$pct" "$active" "$frames" "$latest_cycle" "$latest_path" "$GITHUB_RUN_NUMBER" <<'PY'
+  python3 - "$stage" "$pct" "$active" "$frames" "$latest_cycle" "$latest_path" "$active_path" "$GITHUB_RUN_NUMBER" <<'PY'
 import json,sys,time
-stage,pct,active,frames,latest_cycle,latest_path,run=sys.argv[1:]
+stage,pct,active,frames,latest_cycle,latest_path,active_path,run=sys.argv[1:]
 data={"stage":stage,"percent":int(pct),"frames":int(frames),"updated":int(time.time()),
       "run":run,"active_cycle":active,"latest_cycle":latest_cycle,
-      "latest_path":latest_path,"has_completed_run":bool(latest_path)}
-if latest_path:
+      "latest_path":latest_path,"active_path":active_path,
+      "has_completed_run":bool(latest_path)}
+for key,path in (("netcdf_files",latest_path),("active_netcdf_files",active_path)):
     try:
-        manifest=json.load(open("/tmp/pub/"+latest_path+"netcdf/manifest.json"))
-        data["netcdf_files"]=len(manifest.get("files",[]))
-    except Exception: data["netcdf_files"]=0
-else: data["netcdf_files"]=0
+        manifest=json.load(open("/tmp/pub/"+path+"netcdf/manifest.json"))
+        data[key]=len(manifest.get("files",[]))
+    except Exception: data[key]=0
 json.dump(data,open("/tmp/pub/status.json","w"))
 PY
+}
+
+sync_progress() {
+  local cycle="$1" day="${1:0:8}" hour="${1:8:2}"
+  active_path="in_progress/$day/${hour}z/"
+  mkdir -p "/tmp/pub/$active_path"
+  cp -a live_out/. "/tmp/pub/$active_path/"
+  printf '{"cycle":"%s","run":"%s","updated_utc":"%s"}\n' "$cycle" "$GITHUB_RUN_NUMBER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "/tmp/pub/$active_path/progress.json"
 }
 
 push_live() {
@@ -77,6 +86,8 @@ publish_completed_run() {
 
   latest_path="$folder/"
   latest_cycle="$cycle"
+  rm -rf "/tmp/pub/in_progress/$day/${hour}z"
+  active_path=""
   python3 - "$folder" "$cycle" <<'PY'
 import json,sys,time
 path,cycle=sys.argv[1:]
@@ -145,6 +156,7 @@ while true; do
         python3 /work/scripts/export_netcdf.py --outdir /work/live_out/netcdf --cycle "$cycle" "${files[@]/#//work/run/wrf/}" || echo "NetCDF export failed"
       docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/tiles.py /work/live_out/map "${files[@]/#//work/run/wrf/}" || echo "map layers failed"
+      sync_progress "$cycle"
       done_frames=${#files[@]}
     fi
   fi
