@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# One forecast cycle: HRRR native files -> WPS -> real.exe -> wrf.exe -> plots.
+# One forecast cycle: RAP native files -> WPS -> real.exe -> wrf.exe -> plots.
 # Runs INSIDE the wrf image with the repo mounted at /work.
 #
-# Disk note: an HRRR native file expands to ~6 GB of WPS intermediate data per time,
+# Disk note: a RAP native file expands to ~6 GB of WPS intermediate data per time,
 # so WPS runs one time at a time (download -> ungrib -> metgrid -> delete) instead of
 # unpacking all hours at once.
 set -euo pipefail
@@ -60,15 +60,15 @@ collect_logs() {
 }
 trap collect_logs EXIT
 
-# ---- pick the HRRR cycle ---------------------------------------------------
+# ---- pick the RAP cycle ---------------------------------------------------
 CYCLE=${CYCLE:-}
 if [[ -z $CYCLE ]]; then
-  CYCLE=$(pick_cycle) || die "no HRRR cycle with f${FCST_HOURS} on S3 in the last 5 hours"
+  CYCLE=$(pick_cycle) || die "no RAP cycle with f${FCST_HOURS} on S3 in the last 5 hours"
 fi
 [[ $CYCLE =~ ^[0-9]{10}$ ]] || die "bad CYCLE '$CYCLE' (want YYYYMMDDHH)"
 # Child stages (notably WRFDA radar assimilation) require the selected cycle.
 export CYCLE
-echo "== HRRR cycle $CYCLE, forecast length ${FCST_HOURS} h"
+echo "== RAP cycle $CYCLE, forecast length ${FCST_HOURS} h"
 
 CYC_EPOCH=$(date -u -d "${CYCLE:0:4}-${CYCLE:4:2}-${CYCLE:6:2} ${CYCLE:8:2}:00:00" +%s)
 END_EPOCH=$(( CYC_EPOCH + FCST_HOURS * 3600 ))
@@ -84,7 +84,7 @@ cp /opt/WPS/metgrid/gribmap.txt metgrid/ 2>/dev/null || true
 # have the same number of levels as the other 3-D fields, as real.exe requires.
 sed -i -E 's/^name=(QNWFA|QNIFA)[[:space:]]*$/&\n        fill_lev=200100:\1(1)/' metgrid/METGRID.TBL
 [[ $(grep -cE 'fill_lev=200100:QN[WI]FA\(1\)' metgrid/METGRID.TBL) -eq 2 ]] || die "could not add aerosol surface fill to METGRID.TBL"
-ln -s /opt/WPS/ungrib/Variable_Tables/Vtable.raphrrr Vtable   # HRRR native (hybrid) levels
+ln -s /opt/WPS/ungrib/Variable_Tables/Vtable.raphrrr Vtable   # RAP native (hybrid) levels
 cp "$GEO_EM" .
 
 # STAGE: all (default), wps (only the hours in HOURS), or model (met_em from met-in/)
@@ -97,10 +97,9 @@ for fhr in $hours; do
   END_DATE=$vt
   render "$REPO/config/namelist.wps.template" namelist.wps
 
-  url=$(hrrr_url "$CYCLE" "$fhr")
+  url=$(rap_url "$CYCLE" "$fhr")
   echo "== f$(printf '%02d' "$fhr") $vt  <- $url"
   curl -fsS --retry 3 --retry-delay 5 --retry-connrefused -o GRIBFILE.AAA "$url"
-  add_soil "$CYCLE" "$fhr" GRIBFILE.AAA
 
   /opt/WPS/ungrib.exe > "ungrib_f${fhr}.log" 2>&1 || { tail -n 30 "ungrib_f${fhr}.log"; die "ungrib failed at f${fhr}"; }
   grep -q 'Successful completion of ungrib' "ungrib_f${fhr}.log" || die "ungrib did not finish at f${fhr}"
@@ -108,7 +107,7 @@ for fhr in $hours; do
   /opt/WPS/metgrid.exe > "metgrid_f${fhr}.log" 2>&1 || { tail -n 30 "metgrid_f${fhr}.log"; die "metgrid failed at f${fhr}"; }
   grep -q 'Successful completion of metgrid' "metgrid_f${fhr}.log" || die "metgrid did not finish at f${fhr}"
 
-  rm -f GRIBFILE.AAA ./HRRR:*
+  rm -f GRIBFILE.AAA ./RAP:*
 done
 if [[ $STAGE == model ]]; then
   for t in "$REPO"/met-in/*.tar; do tar -xf "$t"; done
@@ -154,7 +153,7 @@ grep -q 'SUCCESS COMPLETE REAL_EM INIT' rsl.error.0000 || { tail -n 30 rsl.error
 
 # Missing aerosols would not stop WRF (Thompson substitutes a generic profile),
 # so check that HRRR's reached both the initial and boundary files.
-python3 "$REPO/scripts/check_aerosols.py" wrfinput_d01 wrfbdy_d01 || die "HRRR aerosols did not reach WRF"
+python3 "$REPO/scripts/check_aerosols.py" wrfinput_d01 wrfbdy_d01 || die "RAP aerosols did not reach WRF"
 
 # Mandatory NEXRAD radial-velocity assimilation: WRF must never start from the
 # unadjusted HRRR analysis if radar data or WRFDA processing is unavailable.
@@ -186,7 +185,7 @@ if [[ ${SAVE_WRFDA_INPUTS:-0} == 1 || ${SAVE_WRFDA_INPUTS:-false} == true ]]; th
     echo "domain_e_we=$E_WE"
     echo "domain_e_sn=$E_SN"
     echo "domain_e_vert=$E_VERT"
-    echo "initial_condition=HRRR via WPS/metgrid/real.exe"
+    echo "initial_condition=RAP via WPS/metgrid/real.exe"
   } > "$INIT_OUT/metadata.txt"
   (cd "$INIT_OUT" && sha256sum wrfinput_d01 wrfbdy_d01 namelist.input > SHA256SUMS)
   echo "== WRFDA initialization bundle saved to $INIT_OUT"
