@@ -16,7 +16,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-BASE = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"
+BASES = (
+    "https://nomads.ncep.noaa.gov/pub/data/nccf/com/obsproc/prod",
+    "https://ftpprd.ncep.noaa.gov/pub/data/nccf/com/obsproc/prod",
+)
 MAX_ATTEMPTS = 5
 RETRYABLE = {408, 425, 429, 500, 502, 503, 504}
 
@@ -89,20 +92,17 @@ def main() -> int:
     # requested HRRR analysis time, which may be 3 hours later.
     gdas_cycle = cycle.replace(hour=(cycle.hour // 6) * 6)
     day, hour = gdas_cycle.strftime("%Y%m%d"), gdas_cycle.strftime("%H")
-    day_root = f"{BASE}/gdas.{day}"
-    root = f"{day_root}/{hour}/atmos"
+    # PREPBUFR and satellite-wind dumps are OBS-PROC products, not files
+    # under the GFS model's /gfs/prod/.../HH/atmos directory. NCEP publishes
+    # both directly inside gdas.YYYYMMDD on NOMADS/FTPPRD.
+    day_roots = [f"{base}/gdas.{day}" for base in BASES]
     products = {
-        # NCEP publishes the unrestricted PREPBUFR file with the .nr suffix
-        # at the date directory; retain an alternate layout for mirrors.
         "prepbufr": (
-            [f"{day_root}/gdas.t{hour}z.prepbufr.nr",
-             f"{root}/gdas.t{hour}z.prepbufr"],
+            [f"{root}/gdas.t{hour}z.prepbufr.nr" for root in day_roots],
             args.output_dir / "ob.bufr",
         ),
-        # WRFDA's own 4.7.1 documentation specifies this /HH/atmos path.
         "satwnd": (
-            [f"{root}/gdas.t{hour}z.satwnd.tm00.bufr_d",
-             f"{day_root}/gdas.t{hour}z.satwnd.tm00.bufr_d"],
+            [f"{root}/gdas.t{hour}z.satwnd.tm00.bufr_d" for root in day_roots],
             args.output_dir / "satwnd.bufr",
         ),
     }
