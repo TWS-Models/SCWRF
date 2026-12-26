@@ -5,11 +5,15 @@
 <style>html,body{margin:0;height:100%;font:14px system-ui}body{display:flex;flex-direction:column}#map{flex:1;min-height:300px}.bar{padding:8px;display:grid;gap:6px}select,input{width:100%}a{padding:0 8px}</style>
 <div class="bar"><strong>SCWRF · Southern California</strong><select id="v"></select><input type="range" id="h" min="0" value="0"><span id="t">Loading model layers…</span><span id="obsstatus">Loading METAR and buoy observations…</span><a href="../index.html">Live forecast and NetCDF downloads</a></div><div id="map"></div>
 <script>
-// ?live reads current products from the live branch. The deployed Pages copy
-// reads its local snapshot, including its observations/ directory.
-const live = location.search.includes('live');
-const base = live ? 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/map/' : '';
-const obsBase = live ? 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/observations/' : '../observations/';
+// ?live reads products from the live branch. ?run=runs/YYYYMMDD/18z/
+// selects a retained completed cycle; without it, the root latest aliases are used.
+const params = new URLSearchParams(location.search);
+const live = params.has('live');
+const runPath = params.get('run') || '';
+const root = 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/';
+const selectedBase = live && runPath ? root + runPath.replace(/^\\/+|\\/+$/g,'') + '/' : root;
+const base = live ? selectedBase + 'map/' : '';
+const obsBase = live ? selectedBase + 'observations/' : '../observations/';
 const v = document.getElementById('v'), h = document.getElementById('h'), t = document.getElementById('t');
 const obsstatus = document.getElementById('obsstatus');
 let D, map, img, selected = '', metarLayer = L.layerGroup(), buoyLayer = L.layerGroup(), overlays;
@@ -80,7 +84,84 @@ async function load() {
   }
   selected = v.value || selected;
   v.replaceChildren();
-  Object.keys(D.layers).sort((a,b) => a.localeCompare(b, 'en', {numeric:true})).forEach(n => v.add(new Option(n,n)));
+  // Main forecast products, grouped to match the SCWRF meteorological catalog.
+  // Only expose products that were actually generated for this forecast hour.
+  const catalog = [
+    ['Radar', [
+      ['Composite Reflectivity (dBZ)', 'Composite Reflectivity']
+    ]],
+    ['Precipitation', [
+      ['1 h Precipitation (in)', '1 h Precipitation'],
+      ['3 h Precipitation (in)', '3 h Precipitation'],
+      ['6 h Precipitation (in)', '6 h Precipitation'],
+      ['12 h Precipitation (in)', '12 h Precipitation'],
+      ['24 h Precipitation (in)', '24 h Precipitation'],
+      ['48 h Precipitation (in)', '48 h Precipitation']
+    ]],
+    ['Moisture', [
+      ['Precipitable Water (in)', 'Total Precipitable Water'],
+      ['2m Relative Humidity (%)', '2 m Relative Humidity'],
+      ['700mb Relative Humidity (%)', '700 mb Relative Humidity'],
+      ['850mb Relative Humidity (%)', '850 mb Relative Humidity'],
+      ['500mb Relative Humidity (%)', '500 mb Relative Humidity']
+    ]],
+    ['Temperature', [
+      ['2m Temperature (F)', '2 m Temperature'],
+      ['2m Dew Point (F)', '2 m Dewpoint']
+    ]],
+    ['Wind', [
+      ['10m Wind 1h Max (kt)', '10 m Wind Gust (1 h maximum)'],
+      ['Wind Gust estimate (kt)', '10 m Wind Gust (estimated)'],
+      ['10m Wind (kt)', '10 m Wind'],
+      ['500mb Wind (kt)', '500 mb Wind']
+    ]],
+    ['Pressure', [
+      ['Mean Sea Level Pressure (hPa)', 'MSLP'],
+      ['Surface Pressure (hPa)', 'Surface Pressure']
+    ]],
+    ['Severe / Instability', [
+      ['Surface-Based CAPE (J/kg)', 'SBCAPE'],
+      ['Mixed-Layer CAPE (J/kg)', 'MLCAPE'],
+      ['Most-Unstable CAPE (J/kg)', 'MUCAPE'],
+      ['Surface-Based CIN (J/kg)', 'SBCIN'],
+      ['0-1km Storm Relative Helicity (m2/s2)', '0-1 km SRH'],
+      ['0-3km Storm Relative Helicity (m2/s2)', '0-3 km SRH'],
+      ['Effective SRH (m2/s2)', 'Effective SRH'],
+      ['0-6km Vertical Shear (kt)', '0-6 km Bulk Shear'],
+      ['Significant Tornado Parameter', 'Significant Tornado Parameter'],
+      ['Supercell Composite', 'Supercell Composite'],
+      ['2-5km Updraft Helicity 1h Max', 'Updraft Helicity 2-5 km']
+    ]],
+    ['Upper Air', [
+      ['500mb Geopotential Height (m)', '500 mb Geopotential Height'],
+      ['700mb Temperature (C)', '700 mb Temperature'],
+      ['850mb Temperature (C)', '850 mb Temperature']
+    ]],
+    ['Other', [
+      ['Total Cloud Cover (%)', 'Total Cloud Cover']
+    ]]
+  ];
+  const used = new Set();
+  for (const [groupName, products] of catalog) {
+    const group = document.createElement('optgroup');
+    group.label = groupName;
+    for (const [key, label] of products) {
+      if (D.layers[key]) {
+        group.appendChild(new Option(label, key));
+        used.add(key);
+      }
+    }
+    if (group.children.length) v.appendChild(group);
+  }
+  const extra = Object.keys(D.layers)
+    .filter(key => !used.has(key))
+    .sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
+  if (extra.length) {
+    const group = document.createElement('optgroup');
+    group.label = 'Additional model products';
+    extra.forEach(key => group.appendChild(new Option(key, key)));
+    v.appendChild(group);
+  }
   if (selected in D.layers) v.value = selected;
   else if (v.options.length) v.selectedIndex = 0;
   show();

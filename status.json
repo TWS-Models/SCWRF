@@ -1,1 +1,1 @@
-{"stage": "Running model", "percent": 97, "frames": 3, "updated": 1798266568, "run": "49", "active_cycle": "2026122605", "latest_cycle": "", "latest_path": "", "active_path": "in_progress/20261226/05z/", "has_completed_run": false, "netcdf_files": 2, "active_netcdf_files": 3}
+{"stage": "Complete", "percent": 100, "frames": 4, "updated": 1798266712, "run": "49", "active_cycle": "2026122605", "latest_cycle": "2026122605", "latest_path": "runs/20261226/05z/", "active_path": "", "has_completed_run": true, "netcdf_files": 4, "active_netcdf_files": 4}
