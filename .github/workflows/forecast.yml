@@ -2,9 +2,9 @@ name: wrf-forecast
 
 on:
   schedule:
-    # Run 17 minutes past each 3-hour UTC boundary to avoid GitHub Actions
-    # scheduler congestion at :00. The planner selects the newest complete RAP cycle.
-    - cron: "17 0,3,6,9,12,15,18,21 * * *"
+    # One run per 3-hourly cycle. The planner starts before RAP has finished
+    # posting and waits for it, so the model starts as soon as the data is there.
+    - cron: "45 0,3,6,9,12,15,18,21 * * *"
   workflow_dispatch:
     inputs:
       cycle:
@@ -61,6 +61,7 @@ jobs:
 
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     outputs:
       cycle: ${{ steps.p.outputs.cycle }}
       hours: ${{ steps.p.outputs.hours }}
@@ -87,11 +88,11 @@ jobs:
           source config/domain.env
 
           check_cycle() {
-            local cycle="$1" hours="$2" day="${1:0:8}" hour="${1:8:2}"
+            local cycle="$1" hours="$2"
             local nat_url soil_idx soil_count fhr fh
             for fhr in $(seq 0 "$hours"); do
               printf -v fh "%02d" "$fhr"
-              nat_url="https://noaa-rap-pds.s3.amazonaws.com/rap.$day/rap.t${hour}z.awp130bgrbf${fh}.grib2"
+              nat_url="$(rap_url "$cycle" "$fhr")"
               if ! curl -fsSI --max-time 25 --retry 2 --retry-delay 3 "$nat_url" >/dev/null; then
                 echo "Missing RAP native file: cycle=$cycle f$fh"
                 return 1
@@ -109,7 +110,11 @@ jobs:
             return 0
           }
           hours_for_cycle() {
-            echo "${FCST_HOURS:-12}"
+            local h=$((10#${1:8:2}))
+            if (( h % 6 == 0 )); then echo 24
+            elif (( h % 3 == 0 )); then echo 18
+            else echo "${FCST_HOURS:-12}"
+            fi
           }
           valid_cycle() {
             [[ "$1" =~ ^[0-9]{10}$ ]] || return 1
@@ -117,7 +122,7 @@ jobs:
           }
 
           if [[ -n "$REQUESTED_HOURS" ]]; then
-            [[ "$REQUESTED_HOURS" =~ ^[1-9][0-9]?$ ]] && (( REQUESTED_HOURS <= 21 )) || { echo "Invalid forecast length '$REQUESTED_HOURS'; use 1-21."; exit 1; }
+            [[ "$REQUESTED_HOURS" =~ ^[1-9][0-9]?$ ]] && (( REQUESTED_HOURS <= 24 )) || { echo "Invalid forecast length '$REQUESTED_HOURS'; use 1-24."; exit 1; }
           fi
 
           if [[ -n "$REQUESTED_CYCLE" ]]; then
@@ -125,8 +130,25 @@ jobs:
             valid_cycle "$SELECTED" || { echo "Invalid cycle '$SELECTED'; use any UTC hour 00-23Z."; exit 1; }
             HOURS="${REQUESTED_HOURS:-$(hours_for_cycle "$SELECTED")}"
             check_cycle "$SELECTED" "$HOURS" || { echo "Requested RAP cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
+          elif [[ "$EVENT_NAME" == schedule ]]; then
+            # The 3-hourly cycle this run is for. Counting back 45 minutes keeps
+            # the right one even when GitHub starts the job a couple of hours late.
+            target=$(( ($(date -u +%s) - 2700) / 10800 * 10800 ))
+            SELECTED=$(date -u -d "@$target" +%Y%m%d%H)
+            HOURS="${REQUESTED_HOURS:-$(hours_for_cycle "$SELECTED")}"
+            deadline=$(( $(date +%s) + 5400 ))
+            until check_cycle "$SELECTED" "$HOURS"; do
+              # If only the extension past f21 is missing, run 21 h rather than nothing.
+              if (( $(date +%s) >= deadline )); then
+                (( HOURS > 21 )) && check_cycle "$SELECTED" 21 || { echo "RAP cycle $SELECTED still incomplete after 90 minutes."; exit 1; }
+                echo "::warning::Boundary data past f21 is missing; running 21 h."
+                HOURS=21
+                break
+              fi
+              sleep 120
+            done
           else
-            # Scheduled and blank manual runs: newest complete cycle. GitHub can
+            # Blank manual runs: newest complete cycle. GitHub can
             # start scheduled jobs late, so never derive the cycle from "now - 2h".
             SELECTED=""
             # Floor UTC to the latest completed hourly RAP cycle.
@@ -147,7 +169,7 @@ jobs:
             done
             [[ -n "$SELECTED" ]] || { echo "No recent fully available hourly RAP cycle (including native soil fields) found."; exit 1; }
           fi
-          if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 1 || HOURS > 21 )); then echo "Invalid forecast length: $HOURS"; exit 1; fi
+          if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 1 || HOURS > 24 )); then echo "Invalid forecast length: $HOURS"; exit 1; fi
           [[ "$SELECTED" =~ ^[0-9]{10}$ ]] || { echo "Invalid cycle: $SELECTED"; exit 1; }
           echo "SELECTED RAP CYCLE: $SELECTED"
           echo "FORECAST LENGTH: $HOURS hours"

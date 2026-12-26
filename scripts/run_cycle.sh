@@ -142,6 +142,8 @@ START_YEAR=$(date -u -d "@$CYC_EPOCH" +%Y);  START_MONTH=$(date -u -d "@$CYC_EPO
 START_DAY=$(date -u -d "@$CYC_EPOCH" +%-d);  START_HOUR=$(date -u -d "@$CYC_EPOCH" +%-H)
 END_YEAR=$(date -u -d "@$END_EPOCH" +%Y);    END_MONTH=$(date -u -d "@$END_EPOCH" +%-m)
 END_DAY=$(date -u -d "@$END_EPOCH" +%-d);    END_HOUR=$(date -u -d "@$END_EPOCH" +%-H)
+# The digital filter experiment has only been set up with a fixed step.
+[[ $RADAR_DFI != 1 ]] || ADAPTIVE_DT=.false.
 render "$REPO/config/namelist.input.template" namelist.input
 [[ $RADAR_DFI != 1 ]] || python3 "$REPO/scripts/radar_dfi_namelist.py" namelist.input "$CYCLE" "${DFI_WINDOW_MINUTES:-20}"
 

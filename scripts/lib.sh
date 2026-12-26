@@ -10,6 +10,7 @@ TEMPLATE_VARS=(
   DX E_WE E_SN E_VERT DZBOT TIME_STEP REF_LAT REF_LON TRUELAT1 TRUELAT2
   RUN_HOURS HISTORY_INTERVAL
   SF_SURFACE_PHYSICS NUM_SOIL_LAYERS SF_URBAN_PHYSICS
+  ADAPTIVE_DT MAX_TIME_STEP RADT
   START_YEAR START_MONTH START_DAY START_HOUR
   END_YEAR END_MONTH END_DAY END_HOUR
   NUM_METGRID_LEVELS NUM_METGRID_SOIL_LEVELS
@@ -32,9 +33,19 @@ render() {
 # URL of a RAP 13-km native-level (hybrid) file: rap_url YYYYMMDDHH FHR
 # RAP's awp130bgrb product provides native hybrid-level fields and soil data.
 # It does not provide HRRR QNWFA/QNIFA; Thompson uses its built-in aerosol profile.
+# Hours beyond 21 on a cycle that stops at f21 come from the extended cycle
+# (03/09/15/21Z, out to 51 h) before it, at the same valid time.
 rap_url() {
-  local ymd=${1:0:8} hh=${1:8:2} ff
-  printf -v ff '%02d' "$2"
+  local cycle=$1 fhr=$2 back epoch
+  if (( fhr > 21 && 10#${cycle:8:2} % 6 != 3 )); then
+    back=$(( (10#${cycle:8:2} + 3) % 6 ))
+    (( back )) || back=6
+    epoch=$(date -u -d "${cycle:0:8} ${cycle:8:2}:00:00" +%s)
+    cycle=$(date -u -d "@$(( epoch - back * 3600 ))" +%Y%m%d%H)
+    fhr=$(( fhr + back ))
+  fi
+  local ymd=${cycle:0:8} hh=${cycle:8:2} ff
+  printf -v ff '%02d' "$fhr"
   echo "https://noaa-rap-pds.s3.amazonaws.com/rap.${ymd}/rap.t${hh}z.awp130bgrbf${ff}.grib2"
 }
 
