@@ -21,6 +21,6 @@ The manual forecast option is experimental; verify the WRFDA observation counts 
 
 ## Rebuilding the static geographic fields
 
-The horizontal grid has 227 west-east points by 156 south-north points at 3,600 m spacing. After changing these settings, run the **make-geo** workflow and publish the regenerated `static/geo_em.d01.nc` and domain preview before running a forecast.
+The horizontal grid has 311 west-east points by 156 south-north points at 3,600 m spacing. After changing these settings, run the **make-geo** workflow and publish the regenerated `static/geo_em.d01.nc` and domain preview before running a forecast.
 
 If any calculations are incorrect, or things need to be fixed, please open an issue.

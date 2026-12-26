@@ -229,7 +229,7 @@ def main(outdir, files):
     i = np.arange(ny*nx).reshape(ny, nx)
     a, b, c, d = i[:-1, :-1], i[:-1, 1:], i[1:, 1:], i[1:, :-1]
     tri = mtri.Triangulation(lon.ravel(), y.ravel(), np.r_[np.c_[a.ravel(), b.ravel(), c.ravel()], np.c_[a.ravel(), c.ravel(), d.ravel()]])
-    W = 500; H = int(W*np.ptp(y)/np.ptp(lon))
+    W = 690; H = int(W*np.ptp(y)/np.ptp(lon))
     gx, gy = np.meshgrid(np.linspace(lon.min(), lon.max(), W), np.linspace(y.max(), y.min(), H))
     index = f"{outdir}/layers.json"
     layers = json.load(open(index))["layers"] if os.path.exists(index) else {}
