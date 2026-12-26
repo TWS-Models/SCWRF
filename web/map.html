@@ -84,7 +84,85 @@ async function load() {
   }
   selected = v.value || selected;
   v.replaceChildren();
-  Object.keys(D.layers).sort((a,b) => a.localeCompare(b, 'en', {numeric:true})).forEach(n => v.add(new Option(n,n)));
+  // Main forecast products, grouped to match the SCWRF meteorological catalog.
+  // Only expose products that were actually generated for this forecast hour.
+  const catalog = [
+    ['Radar', [
+      ['Composite Reflectivity (dBZ)', 'Composite Reflectivity']
+    ]],
+    ['Precipitation', [
+      ['1 h Precipitation (in)', '1 h Precipitation'],
+      ['3 h Precipitation (in)', '3 h Precipitation'],
+      ['6 h Precipitation (in)', '6 h Precipitation'],
+      ['12 h Precipitation (in)', '12 h Precipitation'],
+      ['24 h Precipitation (in)', '24 h Precipitation'],
+      ['48 h Precipitation (in)', '48 h Precipitation']
+    ]],
+    ['Moisture', [
+      ['Precipitable Water (in)', 'Total Precipitable Water'],
+      ['2m Relative Humidity (%)', '2 m Relative Humidity'],
+      ['700mb Relative Humidity (%)', '700 mb Relative Humidity'],
+      ['850mb Relative Humidity (%)', '850 mb Relative Humidity'],
+      ['500mb Relative Humidity (%)', '500 mb Relative Humidity']
+    ]],
+    ['Temperature', [
+      ['2m Temperature (F)', '2 m Temperature'],
+      ['2m Dew Point (F)', '2 m Dewpoint'],
+      ['700mb Temperature (C)', '700 mb Temperature'],
+      ['850mb Temperature (C)', '850 mb Temperature']
+    ]],
+    ['Wind', [
+      ['Wind Gust estimate (kt)', '10 m Wind Gust (estimated)'],
+      ['10m Wind (kt)', '10 m Wind'],
+      ['500mb Wind (kt)', '500 mb Wind']
+    ]],
+    ['Pressure', [
+      ['Mean Sea Level Pressure (hPa)', 'MSLP'],
+      ['Surface Pressure (hPa)', 'Surface Pressure']
+    ]],
+    ['Severe / Instability', [
+      ['Surface-Based CAPE (J/kg)', 'SBCAPE'],
+      ['Mixed-Layer CAPE (J/kg)', 'MLCAPE'],
+      ['Most-Unstable CAPE (J/kg)', 'MUCAPE'],
+      ['Surface-Based CIN (J/kg)', 'SBCIN'],
+      ['0-1km Storm Relative Helicity (m2/s2)', '0-1 km SRH'],
+      ['0-3km Storm Relative Helicity (m2/s2)', '0-3 km SRH'],
+      ['Effective SRH (m2/s2)', 'Effective SRH'],
+      ['0-6km Vertical Shear (kt)', '0-6 km Bulk Shear'],
+      ['Significant Tornado Parameter', 'Significant Tornado Parameter'],
+      ['Supercell Composite', 'Supercell Composite'],
+      ['2-5km Updraft Helicity 1h Max', 'Updraft Helicity 2-5 km']
+    ]],
+    ['Upper Air', [
+      ['500mb Geopotential Height (m)', '500 mb Geopotential Height'],
+      ['700mb Temperature (C)', '700 mb Temperature'],
+      ['850mb Temperature (C)', '850 mb Temperature']
+    ]],
+    ['Other', [
+      ['Total Cloud Cover (%)', 'Total Cloud Cover']
+    ]]
+  ];
+  const used = new Set();
+  for (const [groupName, products] of catalog) {
+    const group = document.createElement('optgroup');
+    group.label = groupName;
+    for (const [key, label] of products) {
+      if (D.layers[key]) {
+        group.appendChild(new Option(label, key));
+        used.add(key);
+      }
+    }
+    if (group.children.length) v.appendChild(group);
+  }
+  const extra = Object.keys(D.layers)
+    .filter(key => !used.has(key))
+    .sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
+  if (extra.length) {
+    const group = document.createElement('optgroup');
+    group.label = 'Additional model products';
+    extra.forEach(key => group.appendChild(new Option(key, key)));
+    v.appendChild(group);
+  }
   if (selected in D.layers) v.value = selected;
   else if (v.options.length) v.selectedIndex = 0;
   show();
