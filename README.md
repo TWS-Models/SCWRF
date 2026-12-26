@@ -1,6 +1,6 @@
 # SCWRF
 
-A Southern California weather model using a 3.6-km Lambert Conformal grid, initialized from HRRR. The regional grid is sized to cover the Central/Southern California coast from the San Luis Obispo area through Yuma, Arizona, with adjacent Pacific waters.
+A Southern California weather model using a 3.6-km Lambert Conformal grid, initialized from NOAA RAP (13-km CONUS native-level GRIB2). The regional grid is sized to cover the Central/Southern California coast from the San Luis Obispo area through Yuma, Arizona, with adjacent Pacific waters.
 
 ## Data assimilation
 
