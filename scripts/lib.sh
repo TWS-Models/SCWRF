@@ -30,8 +30,8 @@ render() {
 }
 
 # URL of a RAP 13-km native-level (hybrid) file: rap_url YYYYMMDDHH FHR
-# RAP's awp130bgrb product includes atmospheric hybrid levels, soil fields,
-# and the aerosol fields used by the WRF Thompson aerosol-aware configuration.
+# RAP's awp130bgrb product provides native hybrid-level fields and soil data.
+# It does not provide HRRR QNWFA/QNIFA; Thompson uses its built-in aerosol profile.
 rap_url() {
   local ymd=${1:0:8} hh=${1:8:2} ff
   printf -v ff '%02d' "$2"
