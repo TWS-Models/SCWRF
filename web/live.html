@@ -39,7 +39,7 @@ let S = null;
 let DATA_BASE = BASE;
 let MANIFEST = null;
 function show() {
-  if (!S || !MANIFEST || !MANIFEST.files || !MANIFEST.files.length) { $('img').hidden = true; $('lab').textContent = 'No completed forecast yet'; return; }
+  if (!S || !MANIFEST || !MANIFEST.files || !MANIFEST.files.length) { $('img').hidden = true; $('lab').textContent = 'Waiting for forecast frames'; return; }
   const f = String($('hr').value).padStart(2, '0');
   $('img').src = DATA_BASE + $('var').value + '_f' + f + '.png?v=' + S.updated;
   $('img').hidden = false;
@@ -51,9 +51,11 @@ async function refresh() {
     if (!r.ok) throw new Error('status unavailable');
     S = await r.json();
     const completed = S.latest_path || '';
-    DATA_BASE = completed ? BASE + completed : BASE;
+    const active = S.active_path || '';
+    const usingActive = Boolean(active) && S.stage !== 'Complete';
+    DATA_BASE = usingActive ? BASE + active : (completed ? BASE + completed : BASE);
     $('status').textContent = 'Active run #' + S.run + ': ' + S.stage + ', ' + S.percent + '% · last completed: ' +
-      (S.latest_cycle || 'none yet') + ' · ' + (S.netcdf_files || 0) + ' hourly NetCDF files · updated ' +
+      (S.latest_cycle || 'none yet') + ' · ' + (usingActive ? (S.active_netcdf_files || 0) : (S.netcdf_files || 0)) + ' hourly NetCDF files · updated ' +
       new Date(S.updated * 1000).toLocaleTimeString();
     $('bar').value = S.percent;
     $('manifest').href = DATA_BASE + 'netcdf/manifest.json';
@@ -61,8 +63,8 @@ async function refresh() {
     $('metarcsv').href = DATA_BASE + 'observations/metar.csv';
     $('buoycsv').href = DATA_BASE + 'observations/buoys.csv';
     $('obsreport').href = DATA_BASE + 'observations/report.json';
-    $('forecastlink').href = DATA_BASE + 'index.html';
-    $('maplink').href = 'map/?live=1&run=' + encodeURIComponent(completed);
+    $('forecastlink').href = (completed ? BASE + completed : BASE) + 'index.html';
+    $('maplink').href = (usingActive ? DATA_BASE : BASE) + 'map/?live=1&run=' + encodeURIComponent(usingActive ? active : completed);
     const m = await fetch(DATA_BASE + 'netcdf/manifest.json?t=' + Date.now(), {cache: 'no-store'});
     if (m.ok) {
       const data = await m.json();
