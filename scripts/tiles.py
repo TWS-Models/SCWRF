@@ -71,11 +71,14 @@ def fields(ds):
     add("Mixing Height (m)", pblh, 0, 3000)
     add("Ventilation Rate (m2/s)", pblh*(spd*inpbl).sum(0)/np.maximum(inpbl.sum(0), 1), 0, 20000)
     add("Mean Sea Level Pressure (hPa)", ps*np.exp(G*hgt/(RD*(t2+.00325*hgt)))/100, 990, 1040)
+    add("Surface Pressure (hPa)", ps/100, 850, 1050)
     rh = np.clip(100*q*p/(EPS+q)/es(T), 0, 100)
     vort = np.gradient(v, ds.DX, axis=2)-np.gradient(u, ds.DY, axis=1)
     for mb in (200, 300, 400, 500, 700, 850, 1000):
         P = mb*100; iso = lambda x: np.where(P <= ps, at(x, -p, -P), np.nan)  # blank below ground
         add(f"{mb}mb Wind (kt)", iso(spd)*1.944, 0, 150)
+        if mb == 500:
+            add("500mb Geopotential Height (m)", iso(z+hgt), 4800, 6000, "turbo")
         add(f"{mb}mb Temperature (C)", iso(T)-273.15, -70, 35)
         add(f"{mb}mb Dew Point (C)", iso(dewpt(q, p))-273.15, -70, 25)
         add(f"{mb}mb Relative Humidity (%)", iso(rh), 0, 100, "BrBG")
@@ -255,10 +258,13 @@ def main(outdir, files):
         for name, spec in out.items():
             save(name, *spec, h)
         total = lambda j, k: hist[j][k]-hist[0][k]
-        for n in (0, 1, 3, 6, 12, 24):
+        # Rolling precipitation windows. 48-hour totals appear automatically
+        # when the forecast contains at least 48 hourly output files.
+        for n in (0, 1, 3, 6, 12, 24, 48):
             if h >= n:
                 j = h-n if n else 0; tag = f"{n}h" if n else "Total"
-                save(f"{tag} Precipitation (in)", (acc["rain"]-hist[j]["rain"])/25.4, 0, 3, "YlGnBu", .01, h)
+                label = "Total Precipitation (in)" if n == 0 else f"{n} h Precipitation (in)"
+                save(label, (acc["rain"]-hist[j]["rain"])/25.4, 0, 3, "YlGnBu", .01, h)
                 save(f"{tag} Snowfall 10:1 (in)", (acc["snow"]-hist[j]["snow"])*10/25.4, 0, 24, "cool", .1, h)
         if h:
             step = lambda t, k: np.maximum(hist[t][k]-hist[t-1][k], 0)
