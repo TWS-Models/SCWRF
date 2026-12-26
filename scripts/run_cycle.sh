@@ -80,10 +80,8 @@ mkdir -p geogrid metgrid
 cp /opt/WPS/geogrid/GEOGRID.TBL.ARW geogrid/GEOGRID.TBL
 cp /opt/WPS/metgrid/METGRID.TBL.ARW metgrid/METGRID.TBL
 cp /opt/WPS/metgrid/gribmap.txt metgrid/ 2>/dev/null || true
-# RAP aerosols have no surface value. Copy the lowest model level down so they
-# have the same number of levels as the other 3-D fields, as real.exe requires.
-sed -i -E 's/^name=(QNWFA|QNIFA)[[:space:]]*$/&\n        fill_lev=200100:\1(1)/' metgrid/METGRID.TBL
-[[ $(grep -cE 'fill_lev=200100:QN[WI]FA\(1\)' metgrid/METGRID.TBL) -eq 2 ]] || die "could not add aerosol surface fill to METGRID.TBL"
+# RAP awp130bgrb does not carry HRRR's QNWFA/QNIFA input fields.
+# SCWRF uses Thompson's built-in constant aerosol profile instead.
 ln -s /opt/WPS/ungrib/Variable_Tables/Vtable.raphrrr Vtable   # RAP native (hybrid) levels
 cp "$GEO_EM" .
 
@@ -151,9 +149,6 @@ echo "== real.exe"
 mpirun -np 1 ./real.exe > real.log 2>&1 || true
 grep -q 'SUCCESS COMPLETE REAL_EM INIT' rsl.error.0000 || { tail -n 30 rsl.error.0000 || true; die "real.exe failed"; }
 
-# Missing aerosols would not stop WRF (Thompson substitutes a generic profile),
-# so check that RAP's reached both the initial and boundary files.
-python3 "$REPO/scripts/check_aerosols.py" wrfinput_d01 wrfbdy_d01 || die "RAP aerosols did not reach WRF"
 
 # Mandatory NEXRAD radial-velocity assimilation: WRF must never start from the
 # unadjusted RAP analysis if radar data or WRFDA processing is unavailable.
