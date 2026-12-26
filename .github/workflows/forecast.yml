@@ -3,12 +3,12 @@ name: wrf-forecast
 on:
   schedule:
     # Run 17 minutes past each 3-hour UTC boundary to avoid GitHub Actions
-    # scheduler congestion at :00. The planner selects the newest complete HRRR cycle.
+    # scheduler congestion at :00. The planner selects the newest complete RAP cycle.
     - cron: "17 0,3,6,9,12,15,18,21 * * *"
   workflow_dispatch:
     inputs:
       cycle:
-        description: "HRRR cycle to use, YYYYMMDDHH in UTC (blank = newest available)"
+        description: "RAP cycle to use, YYYYMMDDHH in UTC (any hour) (blank = newest available)"
         required: false
         default: ""
       fcst_hours:
@@ -72,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find newest fully completed HRRR cycle
+      - name: Find newest fully completed RAP cycle
         id: p
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -88,75 +88,68 @@ jobs:
 
           check_cycle() {
             local cycle="$1" hours="$2" day="${1:0:8}" hour="${1:8:2}"
-            local nat_url prs_url prs_idx soil_count fhr fh
+            local nat_url soil_idx soil_count fhr fh
             for fhr in $(seq 0 "$hours"); do
               printf -v fh "%02d" "$fhr"
-              nat_url="https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.$day/conus/hrrr.t${hour}z.wrfnatf${fh}.grib2"
-              prs_url="${nat_url/wrfnat/wrfprs}"
+              nat_url="https://noaa-rap-pds.s3.amazonaws.com/rap.$day/rap.t${hour}z.awp130bgrbf${fh}.grib2"
               if ! curl -fsSI --max-time 25 --retry 2 --retry-delay 3 "$nat_url" >/dev/null; then
-                echo "Missing HRRR native file: cycle=$cycle f$fh"
+                echo "Missing RAP native file: cycle=$cycle f$fh"
                 return 1
               fi
-              if ! prs_idx=$(curl -fsS --max-time 25 --retry 2 --retry-delay 3 "$prs_url.idx"); then
-                echo "Missing HRRR soil index: cycle=$cycle f$fh"
+              if ! soil_idx=$(curl -fsS --max-time 25 --retry 2 --retry-delay 3 "$nat_url.idx"); then
+                echo "Missing RAP native index (including soil fields): cycle=$cycle f$fh"
                 return 1
               fi
-              soil_count=$(awk -F: '$4=="TSOIL" || $4=="SOILW" {n++} END {print n+0}' <<< "$prs_idx")
+              soil_count=$(awk -F: '$4=="TSOIL" || $4=="SOILW" {n++} END {print n+0}' <<< "$soil_idx")
               if [[ "$soil_count" -ne 18 ]]; then
-                echo "Incomplete HRRR soil index: cycle=$cycle f$fh has $soil_count of 18 expected records"
+                echo "Incomplete RAP native soil fields: cycle=$cycle f$fh has $soil_count of 18 expected records"
                 return 1
               fi
             done
             return 0
           }
           hours_for_cycle() {
-            case "${1:8:2}" in
-              00|06|12|18) echo 36 ;;
-              03|09|15|21) echo 18 ;;  # HRRR stops at f18 for these cycles
-              *) return 1 ;;
-            esac
+            echo "${FCST_HOURS:-12}"
           }
           valid_cycle() {
             [[ "$1" =~ ^[0-9]{10}$ ]] || return 1
-            case "${1:8:2}" in 00|03|06|09|12|15|18|21) return 0 ;; *) return 1 ;; esac
+            [[ "${1:8:2}" =~ ^([01][0-9]|2[0-3])$ ]]
           }
 
           if [[ -n "$REQUESTED_HOURS" ]]; then
-            [[ "$REQUESTED_HOURS" =~ ^[1-9][0-9]?$ ]] && (( REQUESTED_HOURS <= 48 )) || { echo "Invalid forecast length '$REQUESTED_HOURS'; use 1-48."; exit 1; }
+            [[ "$REQUESTED_HOURS" =~ ^[1-9][0-9]?$ ]] && (( REQUESTED_HOURS <= 21 )) || { echo "Invalid forecast length '$REQUESTED_HOURS'; use 1-21."; exit 1; }
           fi
 
           if [[ -n "$REQUESTED_CYCLE" ]]; then
             SELECTED="$REQUESTED_CYCLE"
             valid_cycle "$SELECTED" || { echo "Invalid cycle '$SELECTED'; use 00/03/06/09/12/15/18/21Z."; exit 1; }
             HOURS="${REQUESTED_HOURS:-$(hours_for_cycle "$SELECTED")}"
-            check_cycle "$SELECTED" "$HOURS" || { echo "Requested HRRR cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
+            check_cycle "$SELECTED" "$HOURS" || { echo "Requested RAP cycle $SELECTED is incomplete; refusing to start WPS."; exit 1; }
           else
             # Scheduled and blank manual runs: newest complete cycle. GitHub can
             # start scheduled jobs late, so never derive the cycle from "now - 2h".
             SELECTED=""
-            # Floor UTC to the latest operational 3-hour boundary.
+            # Floor UTC to the latest completed hourly RAP cycle.
             now_hour=$(date -u +%H)
             base_hour=$((10#$now_hour / 3 * 3))
             base_day=$(date -u +%Y%m%d)
             base_cycle=$(printf '%s%02d' "$base_day" "$base_hour")
             base_epoch=$(date -u -d "${base_day} ${base_hour}:00:00" +%s)
             for off in 0 1 2 3 4 5; do
-              candidate=$(date -u -d "@$((base_epoch - off * 10800))" +%Y%m%d%H)
+              candidate=$(date -u -d "@$((base_epoch - off * 3600))" +%Y%m%d%H)
               valid_cycle "$candidate" || continue
               if [[ -n "$REQUESTED_HOURS" ]]; then candidate_hours="$REQUESTED_HOURS"; else candidate_hours=$(hours_for_cycle "$candidate"); fi
-              # HRRR runs past f18 only from 00/06/12/18Z.
-              if (( candidate_hours > 18 && 10#${candidate:8:2} % 6 != 0 )); then continue; fi
               if check_cycle "$candidate" "$candidate_hours"; then
                 SELECTED="$candidate"
                 HOURS="$candidate_hours"
                 break
               fi
             done
-            [[ -n "$SELECTED" ]] || { echo "No recent fully available 3-hourly HRRR cycle (including soil inputs) found."; exit 1; }
+            [[ -n "$SELECTED" ]] || { echo "No recent fully available hourly RAP cycle (including native soil fields) found."; exit 1; }
           fi
-          if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 1 || HOURS > 48 )); then echo "Invalid forecast length: $HOURS"; exit 1; fi
+          if ! [[ "$HOURS" =~ ^[0-9]+$ ]] || (( HOURS < 1 || HOURS > 21 )); then echo "Invalid forecast length: $HOURS"; exit 1; fi
           [[ "$SELECTED" =~ ^[0-9]{10}$ ]] || { echo "Invalid cycle: $SELECTED"; exit 1; }
-          echo "SELECTED HRRR CYCLE: $SELECTED"
+          echo "SELECTED RAP CYCLE: $SELECTED"
           echo "FORECAST LENGTH: $HOURS hours"
           echo "cycle=$SELECTED" >> "$GITHUB_OUTPUT"
           echo "hours=$HOURS" >> "$GITHUB_OUTPUT"
