@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WRF Southern California</title>
+<style>
+  body{font:15px/1.4 system-ui,sans-serif;max-width:900px;margin:0 auto;padding:12px}
+  h1{font-size:20px;margin:4px 0}
+  #meta,#lab{color:#555}
+  .row{display:flex;gap:10px;align-items:center;margin:8px 0;flex-wrap:wrap}
+  input[type=range]{flex:1;min-width:160px}
+  img{width:100%;height:auto;border:1px solid #ddd}
+</style>
+<h1>WRF Southern California</h1>
+<div id="meta"></div>
+<div class="row"><select id="var"></select><input type="range" id="hr" min="0" value="0"><span id="lab"></span></div>
+<img id="img" alt="forecast map">
+<script>
+const D = {"cycle": "2026-12-26 11Z", "dx": "3.6", "vars": [{"key": "t2", "label": "2-m temperature (\u00b0F)"}, {"key": "wind", "label": "10-m wind speed (kt) and barbs"}, {"key": "precip", "label": "Accumulated precipitation since init (in)"}, {"key": "refl", "label": "Composite reflectivity (dBZ)"}], "hours": [{"f": 0, "utc": "2026-12-26 11:00", "local": "Sat Dec 26, 3:00 AM PST"}, {"f": 1, "utc": "2026-12-26 12:00", "local": "Sat Dec 26, 4:00 AM PST"}, {"f": 2, "utc": "2026-12-26 13:00", "local": "Sat Dec 26, 5:00 AM PST"}, {"f": 3, "utc": "2026-12-26 14:00", "local": "Sat Dec 26, 6:00 AM PST"}, {"f": 4, "utc": "2026-12-26 15:00", "local": "Sat Dec 26, 7:00 AM PST"}, {"f": 5, "utc": "2026-12-26 16:00", "local": "Sat Dec 26, 8:00 AM PST"}, {"f": 6, "utc": "2026-12-26 17:00", "local": "Sat Dec 26, 9:00 AM PST"}, {"f": 7, "utc": "2026-12-26 18:00", "local": "Sat Dec 26, 10:00 AM PST"}, {"f": 8, "utc": "2026-12-26 19:00", "local": "Sat Dec 26, 11:00 AM PST"}, {"f": 9, "utc": "2026-12-26 20:00", "local": "Sat Dec 26, 12:00 PM PST"}, {"f": 10, "utc": "2026-12-26 21:00", "local": "Sat Dec 26, 1:00 PM PST"}, {"f": 11, "utc": "2026-12-26 22:00", "local": "Sat Dec 26, 2:00 PM PST"}, {"f": 12, "utc": "2026-12-26 23:00", "local": "Sat Dec 26, 3:00 PM PST"}]};
+const sel = document.getElementById('var'), rng = document.getElementById('hr'),
+      img = document.getElementById('img'), lab = document.getElementById('lab');
+document.getElementById('meta').textContent =
+  D.dx + ' km WRF, initialised from the HRRR ' + D.cycle + ' cycle. Experimental, not an official forecast.';
+D.vars.forEach(v => sel.add(new Option(v.label, v.key)));
+rng.max = D.hours.length - 1;
+function show() {
+  const h = D.hours[+rng.value];
+  img.src = sel.value + '_f' + String(h.f).padStart(2, '0') + '.png';
+  lab.textContent = '+' + h.f + ' h | ' + h.utc + ' UTC' + (h.local ? ' | ' + h.local : '');
+}
+sel.onchange = rng.oninput = show;
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') rng.value = Math.min(+rng.value + 1, +rng.max);
+  if (e.key === 'ArrowLeft') rng.value = Math.max(+rng.value - 1, 0);
+  show();
+});
+show();
+</script>
