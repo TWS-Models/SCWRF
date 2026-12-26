@@ -81,7 +81,7 @@ cp /opt/WPS/geogrid/GEOGRID.TBL.ARW geogrid/GEOGRID.TBL
 cp /opt/WPS/metgrid/METGRID.TBL.ARW metgrid/METGRID.TBL
 cp /opt/WPS/metgrid/gribmap.txt metgrid/ 2>/dev/null || true
 # RAP awp130bgrb does not carry HRRR's QNWFA/QNIFA input fields.
-# SCWRF uses Thompson's built-in constant aerosol profile instead.
+# SCWRF uses standard Thompson (mp_physics=8), which takes no aerosol input.
 ln -s /opt/WPS/ungrib/Variable_Tables/Vtable.raphrrr Vtable   # RAP native (hybrid) levels
 cp "$GEO_EM" .
 

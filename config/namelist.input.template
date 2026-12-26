@@ -57,7 +57,7 @@
 /
 
 &physics
- mp_physics          = 28,
+ mp_physics          = 8,
  use_aero_icbc       = .false.,
  use_rap_aero_icbc   = .false.,
  qna_update          = 0,
