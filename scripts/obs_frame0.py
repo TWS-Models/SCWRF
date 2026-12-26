@@ -13,7 +13,7 @@ import verify
 
 MRMS = "https://noaa-mrms-pds.s3.amazonaws.com"
 PRODUCT = "MergedReflectivityQCComposite_00.50"
-BOX = (30.5, 37.0, -122.0, -113.0)  # south, north, west, east: larger than the domain
+BOX = (30.5, 37.0, -126.5, -113.0)  # south, north, west, east: larger than the domain
 
 
 def radar(cycle):
