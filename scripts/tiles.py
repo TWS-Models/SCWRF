@@ -6,6 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt, matplotlib.tri as mtri
 from matplotlib.colors import ListedColormap
 from netCDF4 import Dataset
+import frame_data
 import obs_frame0
 warnings.filterwarnings("ignore")
 G, RD, CP, LV, EPS = 9.81, 287.05, 1005.0, 2.5e6, 0.622
@@ -246,11 +247,13 @@ def main(outdir, files):
         rgba[..., 3] = (img > -1e8) & (True if hide is None else img >= hide)
         L = layers.setdefault(name, {"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"), "lo": lo, "hi": hi, "hours": []})
         L["hours"] += [] if h in L["hours"] else [h]; plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
+        frame_data.write(L["id"], name, h, valid, img, gx, gy, lat.shape, lo, hi)
     for h, f in enumerate(files):  # one wrfout file per forecast hour
         done = f"{outdir}/acc_{h}.npz"  # written last, so it marks a finished hour
         if os.path.exists(done):
             hist.append(dict(np.load(done))); continue
         with Dataset(f) as ds:
+            valid = b"".join(ds["Times"][0]).decode()
             out, acc = fields(ds)
             if h == 0:
                 observed = observe(ds, out)
