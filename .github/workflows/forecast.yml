@@ -285,6 +285,7 @@ jobs:
           CYCLE: ${{ needs.plan.outputs.cycle }}
           FCST_HOURS: ${{ needs.plan.outputs.hours }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODELDATA_TOKEN: ${{ secrets.MODELDATA_TOKEN }}
           NP: 4
           URBAN: ${{ inputs.urban }}
           E_VERT: ${{ inputs.e_vert }}

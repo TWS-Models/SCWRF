@@ -3,7 +3,7 @@
 # is staged privately and becomes live only after wrf.exe exits successfully.
 set -uo pipefail
 LOG=run/wrf/rsl.error.0000
-mkdir -p live_out live_out/netcdf
+mkdir -p live_out live_out/netcdf frame_data
 done_frames=0
 active_path=""
 REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
@@ -154,9 +154,10 @@ while true; do
         python3 /work/scripts/plot.py fcst --cycle "$cycle" --outdir /work/live_out --wrfout "${files[@]/#//work/run/wrf/}" || echo "plot generation failed"
       docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/export_netcdf.py --outdir /work/live_out/netcdf --cycle "$cycle" "${files[@]/#//work/run/wrf/}" || echo "NetCDF export failed"
-      docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -v "$PWD":/work "$IMAGE" \
+      docker run --rm --cpu-shares 128 --user "$(id -u):$(id -g)" -e MPLCONFIGDIR=/tmp -e FRAME_DATA_DIR=/work/frame_data -v "$PWD":/work "$IMAGE" \
         python3 /work/scripts/tiles.py /work/live_out/map "${files[@]/#//work/run/wrf/}" || echo "map layers failed"
       sync_progress "$cycle"
+      python3 scripts/publish_modeldata.py SCWRF "$cycle" running || echo "ModelData frame upload failed"
       done_frames=${#files[@]}
     fi
   fi
@@ -182,6 +183,10 @@ while true; do
   fi
   publish_status "$stage" "$pct" "$active_cycle" "$done_frames"
   push_live
-  (( finished )) && break
+  if (( finished )); then
+    final=failed; [[ "$(cat /tmp/wrf_exit)" == 0 ]] && final=complete
+    python3 scripts/publish_modeldata.py SCWRF "$CYCLE" "$final" || echo "ModelData frame upload failed"
+    break
+  fi
   sleep 120
 done
