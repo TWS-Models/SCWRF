@@ -369,6 +369,8 @@ jobs:
 
       - name: Publish SCWRF to ModelData
         env:
+          CYCLE: ${{ needs.plan.outputs.cycle }}
+          FORECAST_HOURS: ${{ needs.plan.outputs.hours }}
           MODELDATA_TOKEN: ${{ secrets.MODELDATA_TOKEN }}
           GH_TOKEN: ${{ secrets.MODELDATA_TOKEN }}
         run: |
