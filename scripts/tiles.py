@@ -247,7 +247,7 @@ def main(outdir, files):
         rgba[..., 3] = (img > -1e8) & (True if hide is None else img >= hide)
         L = layers.setdefault(name, {"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-"), "lo": lo, "hi": hi, "hours": []})
         L["hours"] += [] if h in L["hours"] else [h]; plt.imsave(f"{outdir}/{L['id']}_{h}.png", rgba)
-        frame_data.write(L["id"], name, h, valid, img, gx, gy, lat.shape, lo, hi)
+        frame_data.write(L["id"], name, h, valid, val, lat, lon, lo, hi)
     for h, f in enumerate(files):  # one wrfout file per forecast hour
         done = f"{outdir}/acc_{h}.npz"  # written last, so it marks a finished hour
         if os.path.exists(done):
