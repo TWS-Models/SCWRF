@@ -27,10 +27,14 @@ cd "$RADAR_DIR"
 # WRFDA reads PREPBUFR + the additional satwnd BUFR directly in this mode.
 if [[ "${ENABLE_SATELLITE_AMV_ASSIMILATION:-0}" == "1" ]]; then
   echo "== downloading GDAS PREPBUFR and satellite AMV BUFR for $CYCLE"
-  python3 "$REPO/scripts/download_gdas_satellite_obs.py" \
-    --cycle "$CYCLE" --output-dir "$RADAR_DIR/input"
-  export ENABLE_METAR_ASSIMILATION=0 ENABLE_NDBC_ASSIMILATION=0
-  echo "::notice::Satellite BUFR mode supplies conventional reports; separate METAR/NDBC LITTLE_R assimilation is disabled."
+  if python3 "$REPO/scripts/download_gdas_satellite_obs.py" \
+    --cycle "$CYCLE" --output-dir "$RADAR_DIR/input"; then
+    export ENABLE_METAR_ASSIMILATION=0 ENABLE_NDBC_ASSIMILATION=0
+    echo "::notice::Satellite BUFR mode supplies conventional reports; separate METAR/NDBC LITTLE_R assimilation is disabled."
+  else
+    echo "::warning::GDAS observations unavailable; continuing with radar + METAR, without satellite AMVs"
+    export ENABLE_SATELLITE_AMV_ASSIMILATION=0 ENABLE_METAR_ASSIMILATION=1 ENABLE_NDBC_ASSIMILATION=0
+  fi
 fi
 
 # Public buoy observations are ingested and QC'd independently of MADIS.

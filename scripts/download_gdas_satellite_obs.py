@@ -92,17 +92,16 @@ def main() -> int:
     # requested HRRR analysis time, which may be 3 hours later.
     gdas_cycle = cycle.replace(hour=(cycle.hour // 6) * 6)
     day, hour = gdas_cycle.strftime("%Y%m%d"), gdas_cycle.strftime("%H")
-    # PREPBUFR and satellite-wind dumps are OBS-PROC products, not files
-    # under the GFS model's /gfs/prod/.../HH/atmos directory. NCEP publishes
-    # both directly inside gdas.YYYYMMDD on NOMADS/FTPPRD.
-    day_roots = [f"{base}/gdas.{day}" for base in BASES]
+    # PREPBUFR and satellite-wind dumps are OBS-PROC products. NCEP publishes
+    # them under obsproc/prod/gdas.YYYYMMDD/HH/atmos on NOMADS/FTPPRD.
+    cycle_roots = [f"{base}/gdas.{day}/{hour}/atmos" for base in BASES]
     products = {
         "prepbufr": (
-            [f"{root}/gdas.t{hour}z.prepbufr.nr" for root in day_roots],
+            [f"{root}/gdas.t{hour}z.prepbufr.nr" for root in cycle_roots],
             args.output_dir / "ob.bufr",
         ),
         "satwnd": (
-            [f"{root}/gdas.t{hour}z.satwnd.tm00.bufr_d" for root in day_roots],
+            [f"{root}/gdas.t{hour}z.satwnd.tm00.bufr_d" for root in cycle_roots],
             args.output_dir / "satwnd.bufr",
         ),
     }
