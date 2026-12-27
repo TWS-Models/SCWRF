@@ -431,7 +431,11 @@ jobs:
           git -C modeldata config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C modeldata add SCWRF/forecast/latest/site latest/SCWRF.json
           git -C modeldata commit -m "Publish SCWRF ${CYCLE} forecast"
-          git -C modeldata push origin HEAD:main
+          for attempt in 1 2 3 4 5 6 7 8; do
+            git -C modeldata pull -q --rebase origin main && git -C modeldata push origin HEAD:main && break
+            if [ "$attempt" = 8 ]; then echo "::error::Could not push to ModelData"; exit 1; fi
+            sleep $((RANDOM % 10 + 1))
+          done
 
 
       - name: Package site for GitHub Pages
