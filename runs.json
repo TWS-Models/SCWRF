@@ -1,12 +1,12 @@
 [
   {
+    "path": "runs/20261228/06z/",
+    "day": "20261228",
+    "cycle_folder": "06z"
+  },
+  {
     "path": "runs/20261227/21z/",
     "day": "20261227",
     "cycle_folder": "21z"
-  },
-  {
-    "path": "runs/20261227/15z/",
-    "day": "20261227",
-    "cycle_folder": "15z"
   }
 ]
