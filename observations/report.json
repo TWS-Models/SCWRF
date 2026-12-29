@@ -1,6 +1,6 @@
 {
   "model": "SCWRF",
-  "cycle": "2026122912",
+  "cycle": "2026122921",
   "window_minutes": 60,
   "bounds": {
     "south": 31.5,
@@ -11,19 +11,19 @@
   "sources": {
     "CA_ASOS": {
       "status": "downloaded",
-      "raw_rows": 2278
+      "raw_rows": 1999
     },
     "AZ_ASOS": {
       "status": "downloaded",
-      "raw_rows": 566
+      "raw_rows": 530
     },
     "NV_ASOS": {
       "status": "downloaded",
-      "raw_rows": 298
+      "raw_rows": 274
     },
     "METAR": {
       "status": "ok",
-      "count": 82,
+      "count": 85,
       "networks": [
         "CA_ASOS",
         "AZ_ASOS",
@@ -32,13 +32,13 @@
     },
     "NDBC_station_table": {
       "status": "downloaded",
-      "stations_in_domain": 44
+      "stations_in_domain": 43
     },
     "NDBC": {
       "status": "no_reports",
       "count": 0,
-      "stations_considered": 44
+      "stations_considered": 43
     }
   },
-  "updated_utc": "2026-12-29T15:37:24.075218+00:00"
+  "updated_utc": "2026-12-29T22:07:34.738434+00:00"
 }
