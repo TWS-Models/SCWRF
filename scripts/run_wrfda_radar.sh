@@ -23,16 +23,16 @@ RADAR_PYTHON=/opt/radar-venv/bin/python
 mkdir -p "$RADAR_DIR/input" "$RADAR_DIR/output" "$RADAR_DIR/work"
 cd "$RADAR_DIR"
 
-# GDAS PREPBUFR includes conventional reports and satellite-derived winds.
+# RAP PREPBUFR includes conventional reports and satellite-derived winds.
 # WRFDA reads PREPBUFR + the additional satwnd BUFR directly in this mode.
 if [[ "${ENABLE_SATELLITE_AMV_ASSIMILATION:-0}" == "1" ]]; then
-  echo "== downloading GDAS PREPBUFR and satellite AMV BUFR for $CYCLE"
+  echo "== downloading RAP PREPBUFR and satellite AMV BUFR for $CYCLE"
   if python3 "$REPO/scripts/download_gdas_satellite_obs.py" \
     --cycle "$CYCLE" --output-dir "$RADAR_DIR/input"; then
     export ENABLE_METAR_ASSIMILATION=0 ENABLE_NDBC_ASSIMILATION=0
-    echo "::notice::Satellite BUFR mode supplies conventional reports; separate METAR/NDBC LITTLE_R assimilation is disabled."
+    echo "::notice::BUFR mode supplies conventional reports; separate METAR/NDBC LITTLE_R assimilation is disabled."
   else
-    echo "::warning::GDAS observations unavailable; continuing with radar + METAR, without satellite AMVs"
+    echo "::warning::RAP observations unavailable; continuing with radar + METAR, without satellite AMVs"
     export ENABLE_SATELLITE_AMV_ASSIMILATION=0 ENABLE_METAR_ASSIMILATION=1 ENABLE_NDBC_ASSIMILATION=0
   fi
 fi
@@ -45,16 +45,6 @@ python3 "$REPO/scripts/ingest_ndbc_obs.py" \
   --cycle "$CYCLE" --output-dir "$RADAR_DIR/output" \
   --window-minutes "${NDBC_WINDOW_MINUTES:-60}" \
   --bounds "$NDBC_SOUTH" "$NDBC_NORTH" "$NDBC_WEST" "$NDBC_EAST" || echo "::warning::NDBC ingestion failed; continuing with radar analysis"
-
-if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
-  if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
-    die "Enable either NDBC or METAR conventional assimilation, not both; combined OBSPROC stream is not validated yet."
-  fi
-  if ! bash "$REPO/scripts/run_wrfda_ndbc.sh" || [[ ! -s "$RADAR_DIR/output/ndbc_ob.ascii" ]]; then
-    echo "::warning::No usable NDBC observations; continuing without buoy assimilation"
-    export ENABLE_NDBC_ASSIMILATION=0
-  fi
-fi
 
 echo "== downloading available NEXRAD Level II scans for $CYCLE"
 set +e
@@ -75,12 +65,11 @@ echo "== converting available radar volumes to WRFDA ob.radar"
 test -s "$RADAR_DIR/output/ob.radar" || die "Radar converter produced no ob.radar file"
 grep -q '^TOTAL NUMBER = *[1-9]' "$RADAR_DIR/output/ob.radar" || die "ob.radar contains no usable radar sites"
 
-# Conventional surface observations are opt-in until the isolated smoke test
-# confirms OBSPROC and the combined radar + conventional WRFDA analysis.
-if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
+# Airport and buoy reports share one OBSPROC run and one ob.ascii.
+if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" || "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
   if ! bash "$REPO/scripts/run_wrfda_metar.sh"; then
-    echo "::warning::METAR processing failed; continuing with radar only"
-    export ENABLE_METAR_ASSIMILATION=0
+    echo "::warning::Surface observation processing failed; continuing with radar only"
+    export ENABLE_METAR_ASSIMILATION=0 ENABLE_NDBC_ASSIMILATION=0
   fi
 fi
 
@@ -94,21 +83,15 @@ cp "$WRF_DIR/wrfinput_d01" "$WORK/fg"
 cp "$WRF_DIR/wrfbdy_d01" "$WORK/wrfbdy_d01"
 cp "$RADAR_DIR/output/ob.radar" "$WORK/ob.radar"
 if [[ "${ENABLE_SATELLITE_AMV_ASSIMILATION:-0}" == "1" ]]; then
-  test -s "$RADAR_DIR/input/ob.bufr" || die "GDAS PREPBUFR is missing"
-  test -s "$RADAR_DIR/input/satwnd.bufr" || die "GDAS satellite-wind BUFR is missing"
+  test -s "$RADAR_DIR/input/ob.bufr" || die "RAP PREPBUFR is missing"
+  test -s "$RADAR_DIR/input/satwnd.bufr" || die "RAP satellite-wind BUFR is missing"
   cp "$RADAR_DIR/input/ob.bufr" "$WORK/ob.bufr"
   cp "$RADAR_DIR/input/satwnd.bufr" "$WORK/satwnd.bufr"
   cp "$RADAR_DIR/input/satellite_amv_download_report.json" "$WORK/"
 fi
-if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" ]]; then
-  test -s "$RADAR_DIR/output/ob.ascii" || die "METAR assimilation enabled but ob.ascii is missing"
+if [[ "${ENABLE_METAR_ASSIMILATION:-0}" == "1" || "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
+  test -s "$RADAR_DIR/output/ob.ascii" || die "surface assimilation enabled but ob.ascii is missing"
   cp "$RADAR_DIR/output/ob.ascii" "$WORK/ob.ascii"
-  cp "$RADAR_DIR/output/obs.json" "$WORK/metar-observation-report.json"
-fi
-if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
-  test -s "$RADAR_DIR/output/ndbc_ob.ascii" || die "NDBC assimilation enabled but ndbc_ob.ascii is missing"
-  cp "$RADAR_DIR/output/ndbc_ob.ascii" "$WORK/ob.ascii"
-  cp "$RADAR_DIR/output/ndbc_report.json" "$WORK/ndbc-observation-report.json"
 fi
 cp "$RADAR_DIR/input/manifest.json" "$WORK/radar-manifest.json"
 cp "$RADAR_DIR/output/ob.report.json" "$WORK/radar-observation-report.json"
@@ -123,9 +106,13 @@ ob_format = 1 if use_satellite else 2
 use_satwnd = ".true." if use_satellite else ".false."
 cycle = dt.datetime.strptime(cycle_text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
 stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S.0000")
-start, end = cycle - dt.timedelta(minutes=20), cycle + dt.timedelta(minutes=20)
+# Balloons launch about an hour before their nominal time; WRFDA's thinning
+# keeps the report closest to the analysis where stations report repeatedly.
+start = cycle - dt.timedelta(minutes=90 if use_satellite else 20)
+end = cycle + dt.timedelta(minutes=20)
 theta = " use_theta_m = 0,\n" if os.environ.get("RADAR_DFI") == "1" else ""  # match the model
-use_buoy = ".true." if os.environ.get("ENABLE_NDBC_ASSIMILATION", "0") == "1" else ".false."
+# In BUFR mode the buoys come from PREPBUFR, so they must stay switched on.
+use_buoy = ".true." if use_satellite or os.environ.get("ENABLE_NDBC_ASSIMILATION", "0") == "1" else ".false."
 text = f"""&wrfvar1
  var4d = .false.,
  print_detail_radar = .true.,
@@ -261,12 +248,14 @@ set +e
 mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
 rc=$?
 [[ $rc -eq 0 ]] || tail -n 30 rsl.error.0000 wrfda.log
-if [[ ( $rc -ne 0 || ! -s wrfvar_output ) && -s ob.ascii ]]; then
+if [[ ( $rc -ne 0 || ! -s wrfvar_output ) && ( -s ob.ascii || -s ob.bufr ) ]]; then
   cp rsl.error.0000 "$RADAR_DIR/rsl.error.conventional" 2>/dev/null
-  echo "::warning::WRFDA failed with surface/buoy observations; retrying with radar velocity only"
+  echo "::warning::WRFDA failed with conventional observations; retrying with radar velocity only"
   rm -f ob.ascii wrfvar_output rsl.out.* rsl.error.*
-  sed -i 's/use_buoyobs = .true.,/use_buoyobs = .false.,/' namelist.input
-  export ENABLE_METAR_ASSIMILATION=0 ENABLE_NDBC_ASSIMILATION=0
+  sed -i -e 's/use_buoyobs = .true.,/use_buoyobs = .false.,/' \
+    -e 's/ob_format = 1,/ob_format = 2,/' -e 's/use_satwnd_bufr = .true.,/use_satwnd_bufr = .false.,/' namelist.input
+  export ENABLE_METAR_ASSIMILATION=0 ENABLE_NDBC_ASSIMILATION=0 ENABLE_SATELLITE_AMV_ASSIMILATION=0
+  rm -f ob.bufr satwnd.bufr
   mpirun -np 1 ./da_wrfvar.exe > wrfda.log 2>&1
   rc=$?
   [[ $rc -eq 0 ]] || tail -n 30 rsl.error.0000
@@ -304,18 +293,4 @@ if [[ -s gts_omb_oma_01 ]]; then
 fi
 cp rsl.out.* rsl.error.* "$RADAR_DIR/" 2>/dev/null || true
 cp wrfvar_output "$RADAR_DIR/wrfvar_output"
-if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" ]]; then
-  python3 - "$RADAR_DIR/output/ndbc_report.json" "$RADAR_DIR/output/ndbc_assimilation_report.json" <<'PY'
-import json, sys
-src, dst = sys.argv[1:]
-try:
-    report = json.load(open(src))
-except Exception:
-    report = {"source": "NOAA NDBC"}
-report["assimilation_status"] = "WRFDA analysis completed with NDBC ob.ascii supplied; individual accepted-observation count must be confirmed from WRFDA diagnostics"
-report["wrfda_input"] = "ob.ascii"
-report["wrfda_log"] = "wrfda.log"
-json.dump(report, open(dst, "w"), indent=2)
-PY
-fi
 echo "== WRFDA assimilation complete; radar-adjusted analysis installed as wrfinput_d01"

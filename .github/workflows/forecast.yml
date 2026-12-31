@@ -38,12 +38,12 @@ on:
         type: boolean
         default: true
       enable_ndbc_assimilation:
-        description: "Experimental: assimilate NDBC buoy/C-MAN observations with radar (replaces METAR for this run)"
+        description: "Experimental: assimilate NDBC buoy/C-MAN observations alongside METAR"
         required: false
         type: boolean
         default: false
       enable_satellite_amv_assimilation:
-        description: "Assimilate NCEP GDAS satellite atmospheric motion vectors (AMVs) with radar"
+        description: "Assimilate NCEP RAP observations: aircraft, balloons, profilers, surface, satellite winds (replaces METAR/NDBC)"
         required: false
         type: boolean
         default: true
@@ -182,8 +182,6 @@ jobs:
           if [[ "$ENABLE_SATELLITE_AMV" == true ]]; then
             ENABLE_METAR=false
             ENABLE_NDBC=false
-          else
-            [[ "$ENABLE_NDBC" != true ]] || ENABLE_METAR=false
           fi
           echo "enable_metar=$ENABLE_METAR" >> "$GITHUB_OUTPUT"
           echo "enable_ndbc=$ENABLE_NDBC" >> "$GITHUB_OUTPUT"

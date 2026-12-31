@@ -13,9 +13,20 @@ mkdir -p "$OUT"
 rm -rf "$WORK"
 mkdir -p "$WORK"
 echo "== downloading and QC'ing ASOS/METAR reports for $CYCLE"
-python3 "$REPO/scripts/prepare_metar_obs.py" \
-  --cycle "$CYCLE" --output "$OUT/obs.little_r" \
-  --window-minutes "${METAR_WINDOW_MINUTES:-20}"
+rm -f "$OUT/obs.little_r"
+if [[ "${ENABLE_METAR_ASSIMILATION:-1}" == "1" ]]; then
+  python3 "$REPO/scripts/prepare_metar_obs.py" \
+    --cycle "$CYCLE" --output "$OUT/obs.little_r" \
+    --window-minutes "${METAR_WINDOW_MINUTES:-20}" || echo "::warning::no airport reports"
+fi
+if [[ "${ENABLE_NDBC_ASSIMILATION:-0}" == "1" && -s "$OUT/ndbc_observations.jsonl" ]]; then
+  if python3 "$REPO/scripts/prepare_ndbc_little_r.py" \
+    --input "$OUT/ndbc_observations.jsonl" --output "$WORK/ndbc.little_r"; then
+    cat "$WORK/ndbc.little_r" >> "$OUT/obs.little_r"
+  else
+    echo "::warning::buoy conversion failed"
+  fi
+fi
 test -s "$OUT/obs.little_r" || { echo "No LITTLE_R station reports"; exit 1; }
 test -x /opt/WRFDA/var/obsproc/obsproc.exe || {
   echo "WRFDA OBSPROC executable missing; rebuild the WRF image"; exit 1;

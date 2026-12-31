@@ -21,12 +21,12 @@ from pathlib import Path
 
 UTC = dt.timezone.utc
 IEM = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py"
-NETWORKS = ("CA_ASOS", "AZ_ASOS", "NV_ASOS")
+NETWORKS = ("CA_ASOS", "AZ_ASOS", "NV_ASOS", "MX__ASOS")
 MISSING = -888888.0
 # Geographic envelope for the expanded SCWRF domain: Central/Southern
 # California through Yuma, with adjacent Pacific stations. OBSPROC performs
 # the final Lambert-grid filtering.
-BOUNDS = (31.5, 36.5, -122.0, -113.5)  # south, north, west, east
+BOUNDS = (31.5, 36.5, -125.5, -113.3)  # south, north, west, east
 
 # IEM can temporarily rate-limit shared GitHub Actions egress IPs. Retry
 # throttling and transient server errors, respecting Retry-After where given.
@@ -46,7 +46,7 @@ def fetch_network(network: str, cycle: dt.datetime, window_minutes: int):
     global _last_iem_request
     params = [
         ("station", ""), ("data", "tmpf"), ("data", "dwpf"),
-        ("data", "sknt"), ("data", "drct"), ("data", "mslp"),
+        ("data", "sknt"), ("data", "drct"), ("data", "alti"),
         ("year1", (cycle-dt.timedelta(minutes=window_minutes)).strftime("%Y")),
         ("month1", (cycle-dt.timedelta(minutes=window_minutes)).strftime("%m")),
         ("day1", (cycle-dt.timedelta(minutes=window_minutes)).strftime("%d")),
@@ -155,12 +155,18 @@ def parse_reports(cycle: dt.datetime, rows, window_minutes: int = 20):
         elev_m = elev if elev is not None else 0.0
         if not (-500 <= elev_m <= 5000):
             continue
+        # Station pressure from the altimeter setting (inHg) and elevation (m).
+        alti = number(row, "alti")
+        pres_pa = MISSING
+        if alti is not None and 27.0 <= alti <= 32.0:
+            pres_pa = 100.0 * ((alti * 33.8639) ** 0.190284 - 8.42288e-5 * elev_m) ** (1 / 0.190284)
         report = {
             "station": station, "lat": lat, "lon": lon, "elev_m": elev_m,
             "time": when, "temp_k": (temp_f-32.0)*5.0/9.0+273.15,
             "dew_k": (dew_f-32.0)*5.0/9.0+273.15 if dew_f is not None else MISSING,
             "wind_ms": speed_kt*0.514444 if speed_kt is not None else MISSING,
             "wind_dir": direction % 360.0 if direction is not None else MISSING,
+            "pres_pa": pres_pa if elev is not None else MISSING,
             "valid_fields": 2 + (dew_f is not None) + (speed_kt is not None),
         }
         previous = reports.get(station)
@@ -209,10 +215,10 @@ def little_r_header(report):
 
 
 def little_r_data(report):
-    # Pressure is absent; station height plus temperature is sufficient for
-    # a single-level METAR report. Wind is meteorological FROM direction.
+    # Without a measured pressure OBSPROC fills a standard-atmosphere value and
+    # WRFDA ignores it. Wind is meteorological FROM direction.
     values = [
-        MISSING, report["elev_m"], report["temp_k"], report["dew_k"],
+        report.get("pres_pa", MISSING), report["elev_m"], report["temp_k"], report["dew_k"],
         report["wind_ms"], report["wind_dir"], MISSING, MISSING,
         MISSING, MISSING,
     ]

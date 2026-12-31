@@ -34,3 +34,14 @@ def test_parse_ndbc_realtime_report_and_qc():
     assert first["sea_level_pressure_hPa"] == 1013.2
     assert first["assimilation_status"] == "ingested_not_yet_assimilated"
     assert rows[1]["wind_speed_ms"] is None
+
+def test_parse_four_digit_year_and_keep_nearest():
+    cycle = dt.datetime(2026, 12, 30, 0, tzinfo=dt.timezone.utc)
+    text = """#YY  MM DD hh mm WDIR WSPD PRES ATMP DEWP
+#yr  mo dy hr mn degT m/s hPa degC degC
+2026 12 30 00 30 270 7.0 1015.0 15.0 10.0
+2026 12 30 00 00 270 5.0 1015.0 15.0 10.0
+"""
+    rows = module.parse_station("46025", 33.7, -119.0, text, cycle, 60)
+    assert len(rows) == 2
+    assert module.nearest_report(rows, cycle)[0]["wind_speed_ms"] == 5.0

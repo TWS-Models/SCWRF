@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Download GDAS PREPBUFR and satellite-wind BUFR inputs for WRFDA AMV assimilation.
+"""Download RAP PREPBUFR and satellite-wind BUFR observations for WRFDA.
 
-WRFDA 4.7.1 reads the global PREPBUFR file as ob.bufr and the additional
+WRFDA 4.7.1 reads the RAP PREPBUFR file as ob.bufr and the additional
 satellite wind dump as satwnd.bufr when ob_format=1 and use_satwnd_bufr=.true.
 The files are intentionally kept out of the repository and used only in the
 forecast runner's temporary assimilation directory.
@@ -21,7 +21,7 @@ BASES = (
     "https://ftpprd.ncep.noaa.gov/pub/data/nccf/com/obsproc/prod",
 )
 MAX_ATTEMPTS = 5
-RETRYABLE = {408, 425, 429, 500, 502, 503, 504}
+RETRYABLE = {404, 408, 425, 429, 500, 502, 503, 504}
 
 
 def download(url: str, destination: Path) -> dict:
@@ -57,14 +57,14 @@ def download(url: str, destination: Path) -> dict:
             except (TypeError, ValueError):
                 wait = 15.0 * (2 ** attempt)
             wait = min(wait, 180.0)
-            print(f"::warning::GDAS returned HTTP {exc.code}; retrying in {wait:.0f}s")
+            print(f"::warning::RAP returned HTTP {exc.code}; retrying in {wait:.0f}s")
             time.sleep(wait)
         except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as exc:
             last_error = exc
             if attempt == MAX_ATTEMPTS - 1:
                 break
             wait = min(180.0, 15.0 * (2 ** attempt))
-            print(f"::warning::GDAS download attempt {attempt + 1} failed: {exc}; retrying in {wait:.0f}s")
+            print(f"::warning::RAP download attempt {attempt + 1} failed: {exc}; retrying in {wait:.0f}s")
             time.sleep(wait)
     temporary.unlink(missing_ok=True)
     raise RuntimeError(f"failed to download {url}: {last_error}") from last_error
@@ -77,38 +77,33 @@ def download_any(urls: list[str], destination: Path) -> dict:
             return download(url, destination)
         except Exception as exc:
             errors.append(f"{url}: {exc}")
-            print(f"::warning::GDAS source path failed; trying alternate path: {url}")
-    raise RuntimeError("all GDAS source paths failed: " + " | ".join(errors))
+            print(f"::warning::RAP source path failed; trying alternate path: {url}")
+    raise RuntimeError("all RAP source paths failed: " + " | ".join(errors))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cycle", required=True, help="GDAS cycle YYYYMMDDHH UTC")
+    parser.add_argument("--cycle", required=True, help="analysis cycle YYYYMMDDHH UTC")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     cycle = dt.datetime.strptime(args.cycle, "%Y%m%d%H")
-    # Operational GDAS observation dumps are issued on 00/06/12/18Z cycles.
-    # Their six-hour observation window is screened by WRFDA against the
-    # requested HRRR analysis time, which may be 3 hours later.
-    gdas_cycle = cycle.replace(hour=(cycle.hour // 6) * 6)
-    day, hour = gdas_cycle.strftime("%Y%m%d"), gdas_cycle.strftime("%H")
-    # PREPBUFR and satellite-wind dumps are OBS-PROC products. NCEP publishes
-    # them under obsproc/prod/gdas.YYYYMMDD/HH/atmos on NOMADS/FTPPRD.
-    cycle_roots = [f"{base}/gdas.{day}/{hour}/atmos" for base in BASES]
+    # RAP observation dumps are hourly and posted about an hour after the cycle,
+    # so they match the analysis time. ".nr" is the public, non-restricted set.
+    day, hour = cycle.strftime("%Y%m%d"), cycle.strftime("%H")
+    roots = [f"{base}/rap.{day}" for base in BASES]
     products = {
         "prepbufr": (
-            [f"{root}/gdas.t{hour}z.prepbufr.nr" for root in cycle_roots],
+            [f"{root}/rap.t{hour}z.prepbufr.tm00.nr" for root in roots],
             args.output_dir / "ob.bufr",
         ),
         "satwnd": (
-            [f"{root}/gdas.t{hour}z.satwnd.tm00.bufr_d" for root in cycle_roots],
+            [f"{root}/rap.t{hour}z.satwnd.tm00.bufr_d" for root in roots],
             args.output_dir / "satwnd.bufr",
         ),
     }
     report = {
-        "requested_hrrr_cycle": args.cycle,
-        "gdas_observation_cycle": gdas_cycle.strftime("%Y%m%d%H"),
-        "source": "NOAA/NCEP GDAS",
+        "requested_cycle": args.cycle,
+        "source": "NOAA/NCEP RAP observation dump",
         "products": {},
     }
     for name, (urls, path) in products.items():

@@ -9,7 +9,8 @@ SCWRF currently runs WRFDA radar assimilation for NEXRAD Level II radial velocit
 - ASOS/METAR reports are retrieved from the Iowa Environmental Mesonet for California, Arizona, and Nevada.
 - Reports are time- and location-filtered, checked for plausible values, and converted to WRFDA LITTLE_R.
 - WRFDA OBSPROC converts LITTLE_R into `ob.ascii`, which is supplied alongside the existing radar observations.
-- The feature is **off by default**. Scheduled forecasts continue using the existing radar-only analysis.
+- Scheduled forecasts include these reports. NDBC buoys can be added with `enable_ndbc_assimilation`.
+- `enable_satellite_amv_assimilation` (manual runs) instead reads the hourly RAP observation dump (aircraft, balloons, profilers, surface reports, satellite winds).
 
 ### Test METAR preprocessing
 

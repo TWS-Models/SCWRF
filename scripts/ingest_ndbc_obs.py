@@ -69,7 +69,7 @@ def parse_station(station: str, lat: float, lon: float, text: str,
         row = dict(zip(header, values))
         try:
             yy, month, day, hour, minute = (int(row[k]) for k in ("YY", "MM", "DD", "hh", "mm"))
-            year = 2000 + yy if yy < 70 else 1900 + yy
+            year = yy if yy >= 100 else (2000 + yy if yy < 70 else 1900 + yy)
             when = dt.datetime(year, month, day, hour, minute, tzinfo=UTC)
         except (KeyError, ValueError):
             continue
@@ -108,6 +108,12 @@ def parse_station(station: str, lat: float, lon: float, text: str,
     return output
 
 
+def nearest_report(rows, cycle):
+    """One report per station: the closest to the analysis time."""
+    offset = lambda r: abs((dt.datetime.fromisoformat(r["time"].replace("Z", "+00:00")) - cycle).total_seconds())
+    return [min(rows, key=offset)] if rows else []
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--cycle", required=True, help="YYYYMMDDHH UTC")
@@ -130,8 +136,8 @@ def main():
     report["stations_considered"] = len(stations)
     for station, (lat, lon) in sorted(stations.items()):
         try:
-            rows = parse_station(station, lat, lon, fetch(REALTIME.format(station=station)),
-                                 cycle, args.window_minutes)
+            rows = nearest_report(parse_station(station, lat, lon, fetch(REALTIME.format(station=station)),
+                                                cycle, args.window_minutes), cycle)
             report["stations_downloaded"] += 1
             observations.extend(rows)
         except Exception as exc:
