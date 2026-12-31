@@ -1,0 +1,174 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SCWRF interactive map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>html,body{margin:0;height:100%;font:14px system-ui}body{display:flex;flex-direction:column}#map{flex:1;min-height:300px}.bar{padding:8px;display:grid;gap:6px}select,input{width:100%}a{padding:0 8px}</style>
+<div class="bar"><strong>SCWRF · Southern California</strong><select id="v"></select><input type="range" id="h" min="0" value="0"><span id="t">Loading model layers…</span><span id="obsstatus">Loading METAR and buoy observations…</span><a href="../index.html">Live forecast and NetCDF downloads</a></div><div id="map"></div>
+<script>
+// ?live reads products from the live branch. ?run=runs/YYYYMMDD/18z/
+// selects a retained completed cycle; without it, the root latest aliases are used.
+const params = new URLSearchParams(location.search);
+const live = params.has('live');
+const runPath = params.get('run') || '';
+const root = 'https://raw.githubusercontent.com/TWS-Models/SCWRF/live/';
+const selectedBase = live && runPath ? root + runPath.replace(/^\\/+|\\/+$/g,'') + '/' : root;
+const base = live ? selectedBase + 'map/' : '';
+const obsBase = live ? selectedBase + 'observations/' : '../observations/';
+const v = document.getElementById('v'), h = document.getElementById('h'), t = document.getElementById('t');
+const obsstatus = document.getElementById('obsstatus');
+let D, map, img, selected = '', metarLayer = L.layerGroup(), buoyLayer = L.layerGroup(), overlays;
+function show() {
+  if (!D || !D.layers[v.value]) return;
+  const layer = D.layers[v.value];
+  h.max = Math.max(layer.hours.length - 1, 0);
+  const f = layer.hours[+h.value];
+  img.setUrl(base + layer.id + '_' + f + '.png?v=' + D.version);
+  t.textContent = 'Cycle ' + D.cycle.replace('_', ' ') + ' UTC · Forecast hour +' + f +
+    (f === 0 && D.observed?.includes(v.value) ? ' (observation-adjusted)' : '') +
+    ' · range ' + layer.lo + ' to ' + layer.hi;
+}
+function popup(p) {
+  const val = (key, unit) => p[key] == null ? '—' : Number(p[key]).toFixed(1) + (unit || '');
+  const rows = [
+    '<b>' + p.source + ' · ' + p.station + '</b>',
+    'Valid: ' + (p.time_utc || 'unknown'),
+    'Temperature: ' + (p.temperature_K == null ? val('air_temperature_K', ' K') : val('temperature_K', ' K')) ,
+    'Dew point: ' + val('dewpoint_K', ' K'),
+    'Wind: ' + val('wind_speed_ms', ' m/s') + ' from ' + val('wind_direction_deg', '°'),
+    'Pressure: ' + val('sea_level_pressure_hPa', ' hPa')
+  ];
+  return rows.join('<br>');
+}
+async function loadObservations() {
+  try {
+    const response = await fetch(obsBase + 'observations.geojson?t=' + Date.now(), {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const data = await response.json();
+    metarLayer.clearLayers(); buoyLayer.clearLayers();
+    let metars = 0, buoys = 0;
+    data.features.forEach(feature => {
+      const p = feature.properties || {};
+      const marker = L.circleMarker([feature.geometry.coordinates[1], feature.geometry.coordinates[0]], {
+        radius: p.source === 'NDBC' ? 7 : 5,
+        color: p.source === 'NDBC' ? '#ffb000' : '#42a5f5',
+        weight: 1.5, fillOpacity: .9
+      }).bindPopup(popup(p));
+      if (p.source === 'NDBC') { marker.addTo(buoyLayer); buoys++; }
+      else { marker.addTo(metarLayer); metars++; }
+    });
+    if (overlays) {
+      if (map.hasLayer(metarLayer)) map.removeLayer(metarLayer);
+      if (map.hasLayer(buoyLayer)) map.removeLayer(buoyLayer);
+      overlays.remove();
+    }
+    overlays = L.control.layers(null, {['METAR / ASOS (' + metars + ')']:metarLayer, ['NOAA buoys / C-MAN (' + buoys + ')']:buoyLayer}, {collapsed:false}).addTo(map);
+    metarLayer.addTo(map); buoyLayer.addTo(map);
+    obsstatus.textContent = 'Observations: ' + metars + ' METAR stations · ' + buoys + ' buoy/C-MAN reports · ' + (data.metadata?.updated_utc || '');
+  } catch (error) {
+    obsstatus.textContent = 'METAR/buoy feed unavailable: ' + error.message + ' · see data download links on the live page.';
+  }
+}
+async function load() {
+  try {
+    const r = await fetch(base + 'layers.json?t=' + Date.now(), {cache: 'no-store'});
+    if (!r.ok) throw new Error('layers not ready');
+    D = await r.json();
+  } catch {
+    if (!D) t.textContent = 'No map layers have been published for this run yet.';
+    return;
+  }
+  if (!map) {
+    map = L.map('map').fitBounds(D.bounds);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution: '© OpenStreetMap contributors'}).addTo(map);
+    img = L.imageOverlay('', D.bounds, {opacity: .72}).addTo(map);
+  }
+  selected = v.value || selected;
+  v.replaceChildren();
+  // Main forecast products, grouped to match the SCWRF meteorological catalog.
+  // Only expose products that were actually generated for this forecast hour.
+  const catalog = [
+    ['Radar', [
+      ['Composite Reflectivity (dBZ)', 'Composite Reflectivity']
+    ]],
+    ['Precipitation', [
+      ['1 h Precipitation (in)', '1 h Precipitation'],
+      ['3 h Precipitation (in)', '3 h Precipitation'],
+      ['6 h Precipitation (in)', '6 h Precipitation'],
+      ['12 h Precipitation (in)', '12 h Precipitation'],
+      ['24 h Precipitation (in)', '24 h Precipitation'],
+      ['48 h Precipitation (in)', '48 h Precipitation']
+    ]],
+    ['Moisture', [
+      ['Precipitable Water (in)', 'Total Precipitable Water'],
+      ['2m Relative Humidity (%)', '2 m Relative Humidity'],
+      ['700mb Relative Humidity (%)', '700 mb Relative Humidity'],
+      ['850mb Relative Humidity (%)', '850 mb Relative Humidity'],
+      ['500mb Relative Humidity (%)', '500 mb Relative Humidity']
+    ]],
+    ['Temperature', [
+      ['2m Temperature (F)', '2 m Temperature'],
+      ['2m Dew Point (F)', '2 m Dewpoint']
+    ]],
+    ['Wind', [
+      ['10m Wind 1h Max (kt)', '10 m Wind Gust (1 h maximum)'],
+      ['Wind Gust estimate (kt)', '10 m Wind Gust (estimated)'],
+      ['10m Wind (kt)', '10 m Wind'],
+      ['500mb Wind (kt)', '500 mb Wind']
+    ]],
+    ['Pressure', [
+      ['Mean Sea Level Pressure (hPa)', 'MSLP'],
+      ['Surface Pressure (hPa)', 'Surface Pressure']
+    ]],
+    ['Severe / Instability', [
+      ['Surface-Based CAPE (J/kg)', 'SBCAPE'],
+      ['Mixed-Layer CAPE (J/kg)', 'MLCAPE'],
+      ['Most-Unstable CAPE (J/kg)', 'MUCAPE'],
+      ['Surface-Based CIN (J/kg)', 'SBCIN'],
+      ['0-1km Storm Relative Helicity (m2/s2)', '0-1 km SRH'],
+      ['0-3km Storm Relative Helicity (m2/s2)', '0-3 km SRH'],
+      ['Effective SRH (m2/s2)', 'Effective SRH'],
+      ['0-6km Vertical Shear (kt)', '0-6 km Bulk Shear'],
+      ['Significant Tornado Parameter', 'Significant Tornado Parameter'],
+      ['Supercell Composite', 'Supercell Composite'],
+      ['2-5km Updraft Helicity 1h Max', 'Updraft Helicity 2-5 km']
+    ]],
+    ['Upper Air', [
+      ['500mb Geopotential Height (m)', '500 mb Geopotential Height'],
+      ['700mb Temperature (C)', '700 mb Temperature'],
+      ['850mb Temperature (C)', '850 mb Temperature']
+    ]],
+    ['Other', [
+      ['Total Cloud Cover (%)', 'Total Cloud Cover']
+    ]]
+  ];
+  const used = new Set();
+  for (const [groupName, products] of catalog) {
+    const group = document.createElement('optgroup');
+    group.label = groupName;
+    for (const [key, label] of products) {
+      if (D.layers[key]) {
+        group.appendChild(new Option(label, key));
+        used.add(key);
+      }
+    }
+    if (group.children.length) v.appendChild(group);
+  }
+  const extra = Object.keys(D.layers)
+    .filter(key => !used.has(key))
+    .sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
+  if (extra.length) {
+    const group = document.createElement('optgroup');
+    group.label = 'Additional model products';
+    extra.forEach(key => group.appendChild(new Option(key, key)));
+    v.appendChild(group);
+  }
+  if (selected in D.layers) v.value = selected;
+  else if (v.options.length) v.selectedIndex = 0;
+  show();
+  await loadObservations();
+}
+v.onchange = () => { selected = v.value; show(); };
+h.oninput = show;
+load();
+setInterval(load, 60000);
+</script>
