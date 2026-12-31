@@ -103,7 +103,8 @@ import sys
 path, cycle_text, dx, e_we, e_sn, e_vert, lsm, soil_layers, be_tuning = sys.argv[1:]
 use_satellite = os.environ.get("ENABLE_SATELLITE_AMV_ASSIMILATION", "0") == "1"
 ob_format = 1 if use_satellite else 2
-use_satwnd = ".true." if use_satellite else ".false."
+# Off: WRFDA 4.7.1 aborted with memory corruption in its satwnd BUFR reader.
+use_satwnd = ".false."
 cycle = dt.datetime.strptime(cycle_text, "%Y%m%d%H").replace(tzinfo=dt.timezone.utc)
 stamp = lambda t: t.strftime("%Y-%m-%d_%H:%M:%S.0000")
 # Balloons launch about an hour before their nominal time; WRFDA's thinning
