@@ -117,7 +117,8 @@ def prepare_volume(path: Path, max_range_m: float):
 
     # Dealias only where radial velocity exists. The Nyquist velocity comes from
     # each Level II radial header, not a hard-coded assumed value.
-    volume = volume.radarx.assign(volume.radarx.dealias("VRADH"))
+    # Without a limit, small shifted pockets reached 100 m/s in real runs.
+    volume = volume.radarx.assign(volume.radarx.dealias("VRADH", max_speed=65.0))
     return volume
 
 
