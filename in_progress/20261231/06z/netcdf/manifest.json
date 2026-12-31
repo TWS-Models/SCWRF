@@ -1,7 +1,7 @@
 {
   "model": "SCWRF",
   "cycle": "2026123106",
-  "updated_utc": "2026-12-31T09:59:59.390708+00:00",
+  "updated_utc": "2026-12-31T10:08:06.442679+00:00",
   "format": "NetCDF4 / deflate compression",
   "files": [
     {
@@ -118,6 +118,11 @@
       "hour": 22,
       "valid_time_utc": "2027-01-01T04:00:00Z",
       "file": "scwrf_f022.nc"
+    },
+    {
+      "hour": 23,
+      "valid_time_utc": "2027-01-01T05:00:00Z",
+      "file": "scwrf_f023.nc"
     }
   ]
 }
