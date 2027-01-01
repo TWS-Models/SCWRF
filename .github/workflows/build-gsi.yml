@@ -1,0 +1,26 @@
+name: build-gsi
+
+# Compile check only. Scheduled forecasts do not use GSI.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compilers and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gfortran g++ make cmake libnetcdf-dev \
+            libnetcdff-dev libopenmpi-dev openmpi-bin libopenblas-dev liblapack-dev zlib1g-dev
+      - name: Build GSI
+        run: bash gsi/build_gsi.sh "$RUNNER_TEMP/gsi-src" "$RUNNER_TEMP/gsi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gsi-x
+          path: ${{ runner.temp }}/gsi/bin/gsi.x
