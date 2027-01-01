@@ -24,6 +24,10 @@ on:
         description: "Experiment: 1 = Noah + urban canopy, 0 = RUC (blank = config/domain.env)"
         required: false
         default: ""
+      mp_physics:
+        description: "Experiment: 8 = Thompson, 28 = aerosol-aware (blank = config/domain.env)"
+        required: false
+        default: ""
       e_vert:
         description: "Experiment: vertical levels (blank = config/domain.env)"
         required: false
@@ -287,6 +291,7 @@ jobs:
           NP: 4
           URBAN: ${{ inputs.urban }}
           E_VERT: ${{ inputs.e_vert }}
+          MP_PHYSICS: ${{ inputs.mp_physics }}
           DZBOT: ${{ inputs.dzbot }}
           SAVE_WRFDA_INPUTS: ${{ needs.plan.outputs.save_init }}
           ENABLE_METAR_ASSIMILATION: ${{ needs.plan.outputs.enable_metar }}
@@ -297,7 +302,7 @@ jobs:
           rc=0
           docker run --rm --ulimit stack=-1:-1 \
             -v "$PWD":/work \
-            -e CYCLE -e FCST_HOURS -e NP -e URBAN -e E_VERT -e DZBOT -e SAVE_WRFDA_INPUTS -e ENABLE_METAR_ASSIMILATION -e ENABLE_NDBC_ASSIMILATION -e ENABLE_SATELLITE_AMV_ASSIMILATION -e STAGE=model -e SKIP_TILES=1 \
+            -e CYCLE -e FCST_HOURS -e NP -e URBAN -e MP_PHYSICS -e E_VERT -e DZBOT -e SAVE_WRFDA_INPUTS -e ENABLE_METAR_ASSIMILATION -e ENABLE_NDBC_ASSIMILATION -e ENABLE_SATELLITE_AMV_ASSIMILATION -e STAGE=model -e SKIP_TILES=1 \
             "$IMAGE" bash /work/scripts/run_cycle.sh || rc=$?
           echo "$rc" > /tmp/wrf_exit
           wait "$publisher" || true
